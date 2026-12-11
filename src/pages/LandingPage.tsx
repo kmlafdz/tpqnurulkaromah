@@ -362,8 +362,8 @@ export default function LandingPage() {
     const ogTags = [
       { property: 'og:title', content: 'TPQ Nurul Karomah - Membentuk Generasi Qurani' },
       { property: 'og:description', content: 'TPQ Nurul Karomah hadir untuk membantu anak-anak belajar membaca Al-Qur\'an, memahami ajaran Islam, serta membangun karakter Islami sejak dini.' },
-      { property: 'og:image', content: 'https://tpqnurulkaromah.web.app/images/kegiatan_belajar.png' },
-      { property: 'og:url', content: 'https://tpqnurulkaromah.web.app' },
+      { property: 'og:image', content: 'https://tpqnurulkaromahvsj.web.app/images/kegiatan_belajar.png' },
+      { property: 'og:url', content: 'https://tpqnurulkaromahvsj.web.app/' },
       { property: 'og:type', content: 'website' }
     ];
 
