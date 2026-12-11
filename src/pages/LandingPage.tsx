@@ -682,7 +682,7 @@ export default function LandingPage() {
                   </Link>
                 </motion.div>
                 <a
-                  href="https://github.com/kmlafdz/tpqnurulkaromah/releases/download/wali/TPQ.Nurul.Karomah.apk"
+                  href="https://pub-f655e4819cf34354a9d5e54d61f8ef1e.r2.dev/TPQ.Nurul.Karomah.apk"
                   target="_blank"
                   rel="noopener noreferrer"
                   onClick={() => setMobileMenuOpen(false)}
@@ -778,7 +778,7 @@ export default function LandingPage() {
                 Hubungi Kami
               </button>
               <a
-                href="https://github.com/kmlafdz/tpqnurulkaromah/releases/download/wali/TPQ.Nurul.Karomah.apk"
+                href="https://pub-f655e4819cf34354a9d5e54d61f8ef1e.r2.dev/TPQ.Nurul.Karomah.apk"
                 target="_blank"
                 rel="noopener noreferrer"
                 className="lg:hidden w-full sm:w-auto bg-[#7C3AED] hover:bg-[#6D28D9] text-white px-7 py-3.5 rounded-3xl font-bold text-xs transition-all shadow-lg shadow-purple-200 flex items-center justify-center gap-2"
