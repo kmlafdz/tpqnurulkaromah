@@ -1,0 +1,505 @@
+import { useEffect } from 'react';
+import {
+  collection,
+  doc,
+  getDoc,
+  getDocs,
+  onSnapshot,
+  query,
+  serverTimestamp,
+  setDoc,
+  where,
+} from 'firebase/firestore';
+import { db } from '@/lib/firebase';
+import { useAuthStore } from '@/store/authStore';
+import { isNativeApp } from '@/lib/platform';
+import { sendPushNotification } from '@/lib/pushSender';
+
+const NOTIFIED_STORE_KEY = 'tpq_notified_keys_v2';
+
+function loadNotifiedSet(): Set<string> {
+  try {
+    const raw = localStorage.getItem(NOTIFIED_STORE_KEY);
+    if (!raw) return new Set();
+    const arr = JSON.parse(raw);
+    return new Set(Array.isArray(arr) ? arr : []);
+  } catch {
+    return new Set();
+  }
+}
+
+function saveNotifiedSet(set: Set<string>) {
+  try {
+    const arr = Array.from(set).slice(-200);
+    localStorage.setItem(NOTIFIED_STORE_KEY, JSON.stringify(arr));
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+function markAndCheckShouldNotify(key: string, docIsoTime: string | undefined, sessionStartMs: number): boolean {
+  const set = loadNotifiedSet();
+  if (set.has(key)) return false;
+
+  // Anti-spam: ignore old/cached documents when reconnecting from offline
+  if (docIsoTime) {
+    const parsed = new Date(docIsoTime).getTime();
+    if (!Number.isNaN(parsed) && parsed < sessionStartMs - 15_000) {
+      set.add(key);
+      saveNotifiedSet(set);
+      return false;
+    }
+  }
+
+  set.add(key);
+  saveNotifiedSet(set);
+  return true;
+}
+
+function formatYmdOffset(daysOffset: number): string {
+  const d = new Date();
+  d.setDate(d.getDate() + daysOffset);
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+async function persistFcmToken(
+  token: string,
+  userData: { uid: string; username: string; role: string } | null
+) {
+  if (!token || !token.trim()) return;
+  try {
+    await setDoc(
+      doc(db, 'fcmTokens', token),
+      {
+        token,
+        uid: userData?.uid ?? null,
+        username: userData?.username ?? null,
+        role: userData?.role ?? null,
+        platform: 'android',
+        updatedAt: serverTimestamp(),
+      },
+      { merge: true }
+    );
+  } catch (err) {
+    console.error('[FCM] Failed to save token to Firestore:', err);
+  }
+}
+
+async function triggerAndroidNotification(title: string, body: string) {
+  if (!isNativeApp()) return;
+  try {
+    const { invoke } = await import('@tauri-apps/api/core');
+    await invoke('show_local_notification', { title, body });
+  } catch (err) {
+    console.error('[FCM] Failed to trigger local notification:', err);
+  }
+}
+
+async function triggerAndroidChatNotification(sender: string, body: string) {
+  if (!isNativeApp()) return;
+  try {
+    const { invoke } = await import('@tauri-apps/api/core');
+    await invoke('show_chat_notification', { sender, body });
+  } catch (err) {
+    console.error('[FCM] Failed to trigger chat notification:', err);
+  }
+}
+
+async function sendInlineReplyToGroup(
+  replyText: string,
+  userData: { username: string; role: 'admin' | 'teacher' | 'parent' }
+) {
+  const clean = replyText.trim();
+  if (!clean) return;
+
+  let displayName = userData.username;
+  let senderClass = '';
+
+  try {
+    if (userData.role === 'admin') {
+      displayName = 'Admin TPQ';
+    } else if (userData.role === 'teacher') {
+      const snap = await getDoc(doc(db, 'teachers', userData.username));
+      if (snap.exists()) {
+        displayName = snap.data()?.name || displayName;
+        senderClass = snap.data()?.className || '';
+      }
+    } else {
+      const snap = await getDoc(doc(db, 'students', userData.username));
+      if (snap.exists()) {
+        const d = snap.data();
+        displayName = d?.parentName || d?.fatherName || d?.motherName || `Wali ${d?.name || userData.username}`;
+        senderClass = d?.className || '';
+      }
+    }
+  } catch {
+    // fallback to username
+  }
+
+  const id = `gmsg_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+  const now = new Date().toISOString();
+  await setDoc(doc(db, 'group_messages', id), {
+    senderId: userData.username,
+    senderName: displayName,
+    senderRole: userData.role,
+    ...(senderClass ? { senderClass } : {}),
+    text: clean,
+    createdAt: now,
+  });
+
+  localStorage.setItem(`tpq_group_last_read_${userData.username}`, now);
+  void sendPushNotification({
+    title: `Pesan Baru dari ${displayName}`,
+    body: clean,
+    category: 'Pesan',
+    senderName: displayName,
+    excludeUsername: userData.username,
+  });
+}
+
+export function useFcmSync() {
+  const userData = useAuthStore((s) => s.userData);
+
+  // 1. Sync FCM device token + handle WhatsApp-style inline replies from notification shade
+  useEffect(() => {
+    if (!isNativeApp()) return;
+
+    let unlistenToken: (() => void) | undefined;
+    let unlistenReply: (() => void) | undefined;
+    let cancelled = false;
+
+    (async () => {
+      try {
+        const [{ invoke }, { listen }] = await Promise.all([
+          import('@tauri-apps/api/core'),
+          import('@tauri-apps/api/event'),
+        ]);
+
+        const currentToken = await invoke<string | null>('get_fcm_token');
+        if (!cancelled && currentToken) {
+          await persistFcmToken(currentToken, userData);
+        }
+
+        const offToken = await listen<string>('fcm-token-received', (event) => {
+          if (!cancelled && event.payload) {
+            void persistFcmToken(event.payload, userData);
+          }
+        });
+
+        // Process any queued inline replies submitted while WebView was asleep
+        if (userData?.username && userData?.role) {
+          const pending = await invoke<string[]>('take_pending_chat_replies');
+          for (const replyText of pending || []) {
+            if (!cancelled && replyText) {
+              await sendInlineReplyToGroup(replyText, userData);
+            }
+          }
+        }
+
+        const offReply = await listen<string>('fcm-chat-reply', (event) => {
+          if (!cancelled && event.payload && userData?.username && userData?.role) {
+            void sendInlineReplyToGroup(event.payload, userData);
+          }
+        });
+
+        if (cancelled) {
+          offToken();
+          offReply();
+        } else {
+          unlistenToken = offToken;
+          unlistenReply = offReply;
+        }
+      } catch (err) {
+        console.error('[FCM] Bridge sync error:', err);
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+      if (unlistenToken) unlistenToken();
+      if (unlistenReply) unlistenReply();
+    };
+  }, [userData?.uid, userData?.username, userData?.role]);
+
+  // 2. Anti-spam Live Firestore Listeners (ignores offline cache & old docs)
+  useEffect(() => {
+    if (!isNativeApp() || !userData?.username) return;
+
+    const username = userData.username;
+    const role = userData.role;
+    const sessionStartMs = Date.now();
+    const unsubs: Array<() => void> = [];
+
+    // A. Group Chat Messages -> WhatsApp-style grouped notification + inline reply
+    let chatInitialized = false;
+    unsubs.push(
+      onSnapshot(collection(db, 'group_messages'), (snap) => {
+        if (snap.metadata.fromCache) return;
+        if (!chatInitialized) {
+          chatInitialized = true;
+          return;
+        }
+        snap.docChanges().forEach((change) => {
+          if (change.type === 'added') {
+            const d = change.doc.data();
+            if (d.senderId && d.senderId !== username) {
+              if (!markAndCheckShouldNotify(`chat_${change.doc.id}`, d.createdAt, sessionStartMs)) {
+                return;
+              }
+              const sender = d.senderName || 'Grup TPQ';
+              const text = d.text ? String(d.text) : d.imageDataUrl ? '📷 Mengirim foto' : 'Pesan baru';
+              void triggerAndroidChatNotification(sender, text);
+            }
+          }
+        });
+      })
+    );
+
+    // B. Admin Announcements (Pengumuman) -> for parents & teachers
+    let infoInit = false;
+    unsubs.push(
+      onSnapshot(collection(db, 'admin_announcements'), (snap) => {
+        if (snap.metadata.fromCache) return;
+        if (!infoInit) {
+          infoInit = true;
+          return;
+        }
+        snap.docChanges().forEach((change) => {
+          if (change.type === 'added') {
+            const d = change.doc.data();
+            if (!markAndCheckShouldNotify(`info_${change.doc.id}`, d.createdAt, sessionStartMs)) {
+              return;
+            }
+            const prefix = d.priority === 'penting' ? 'Pengumuman Penting' : 'Informasi TPQ';
+            void triggerAndroidNotification(`${prefix}: ${d.title || 'Info Baru'}`, d.content || '');
+          }
+        });
+      })
+    );
+
+    // C. Parent-specific live notifications
+    if (role === 'parent') {
+      let attInit = false;
+      unsubs.push(
+        onSnapshot(
+          query(collection(db, 'attendance'), where('studentId', '==', username)),
+          (snap) => {
+            if (snap.metadata.fromCache) return;
+            if (!attInit) {
+              attInit = true;
+              return;
+            }
+            snap.docChanges().forEach((change) => {
+              if (change.type === 'added' || change.type === 'modified') {
+                const d = change.doc.data();
+                const key = `att_${change.doc.id}_${d.status || ''}`;
+                if (!markAndCheckShouldNotify(key, undefined, sessionStartMs)) return;
+                const st =
+                  d.status === 'H'
+                    ? 'Hadir'
+                    : d.status === 'I'
+                      ? 'Izin'
+                      : d.status === 'S'
+                        ? 'Sakit'
+                        : 'Alfa';
+                void triggerAndroidNotification(
+                  `Absensi ${d.date || ''}: ${st}`,
+                  `Ananda tercatat ${st}${d.time ? ` pukul ${d.time} WIB` : ''}.`
+                );
+              }
+            });
+          }
+        )
+      );
+
+      let payInit = false;
+      unsubs.push(
+        onSnapshot(
+          query(collection(db, 'payments'), where('studentId', '==', username)),
+          (snap) => {
+            if (snap.metadata.fromCache) return;
+            if (!payInit) {
+              payInit = true;
+              return;
+            }
+            snap.docChanges().forEach((change) => {
+              if (change.type === 'added' || change.type === 'modified') {
+                const d = change.doc.data();
+                const ts = d.updatedAt || d.createdAt;
+                const key = `pay_${change.doc.id}_${d.status || ''}_${ts || ''}`;
+                if (!markAndCheckShouldNotify(key, ts, sessionStartMs)) return;
+                const label =
+                  d.status === 'BELUM_BAYAR'
+                    ? 'Tagihan Baru'
+                    : d.status === 'KONFIRMASI'
+                      ? 'Pembayaran Menunggu Konfirmasi'
+                      : 'Pembayaran Lunas';
+                const nominal = Number(d.amount || 0).toLocaleString('id-ID');
+                void triggerAndroidNotification(
+                  `${label}: ${d.title || d.type || 'TPQ'}`,
+                  `Nominal Rp ${nominal}`
+                );
+              }
+            });
+          }
+        )
+      );
+
+      let matInit = false;
+      unsubs.push(
+        onSnapshot(collection(db, 'materials'), (snap) => {
+          if (snap.metadata.fromCache) return;
+          if (!matInit) {
+            matInit = true;
+            return;
+          }
+          snap.docChanges().forEach((change) => {
+            if (change.type === 'added') {
+              const d = change.doc.data();
+              if (!markAndCheckShouldNotify(`mat_${change.doc.id}`, d.createdAt, sessionStartMs)) {
+                return;
+              }
+              void triggerAndroidNotification(
+                `Materi Baru: ${d.title || 'Materi Belajar'}`,
+                `Kategori ${d.categoryName || 'Umum'} • Oleh ${d.teacherName || 'Guru'}`
+              );
+            }
+          });
+        })
+      );
+
+      let noteInit = false;
+      unsubs.push(
+        onSnapshot(
+          query(collection(db, 'student_notes'), where('studentId', '==', username)),
+          (snap) => {
+            if (snap.metadata.fromCache) return;
+            if (!noteInit) {
+              noteInit = true;
+              return;
+            }
+            snap.docChanges().forEach((change) => {
+              if (change.type === 'added') {
+                const d = change.doc.data();
+                if (!markAndCheckShouldNotify(`note_${change.doc.id}`, d.createdAt, sessionStartMs)) {
+                  return;
+                }
+                void triggerAndroidNotification(
+                  `Catatan Guru: ${d.title || 'Catatan Baru'}`,
+                  d.note || 'Ada catatan baru untuk ananda.'
+                );
+              }
+            });
+          }
+        )
+      );
+
+      let rapotInit = false;
+      unsubs.push(
+        onSnapshot(
+          query(collection(db, 'raports'), where('studentId', '==', username)),
+          (snap) => {
+            if (snap.metadata.fromCache) return;
+            if (!rapotInit) {
+              rapotInit = true;
+              return;
+            }
+            snap.docChanges().forEach((change) => {
+              if (change.type === 'added' || change.type === 'modified') {
+                const d = change.doc.data();
+                const ts = d.updatedAt || d.createdAt;
+                if (!markAndCheckShouldNotify(`rapot_${change.doc.id}_${ts || ''}`, ts, sessionStartMs)) {
+                  return;
+                }
+                void triggerAndroidNotification(
+                  `Rapot ${d.periodTitle || `Semester ${d.semester || ''}`} Tersedia`,
+                  `Tahun Ajaran ${d.academicYear || ''} — Ketuk untuk melihat nilai.`
+                );
+              }
+            });
+          }
+        )
+      );
+    }
+
+    return () => {
+      unsubs.forEach((fn) => fn());
+    };
+  }, [userData?.username, userData?.role]);
+
+  // 3. Daily Scheduled Reminder Check (Tanggal 28 pembayaran, H-3 agenda/libur, H-1 ujian)
+  useEffect(() => {
+    if (!isNativeApp() || !userData?.username) return;
+    const todayStr = formatYmdOffset(0);
+    const todayDay = new Date().getDate();
+    const h3Str = formatYmdOffset(3);
+    const h1Str = formatYmdOffset(1);
+
+    const runDailyChecks = async () => {
+      try {
+        // 1. Pengingat pelunasan pembayaran setiap tanggal 28 (Wali Santri)
+        if (userData.role === 'parent' && todayDay === 28) {
+          const payKey = `rem_pay_28_${todayStr}_${userData.username}`;
+          if (!localStorage.getItem(payKey)) {
+            const paySnap = await getDocs(
+              query(collection(db, 'payments'), where('studentId', '==', userData.username))
+            );
+            const unpaid = paySnap.docs
+              .map((d) => d.data())
+              .filter((p) => p.status === 'BELUM_BAYAR');
+            if (unpaid.length > 0) {
+              const total = unpaid.reduce((s, p) => s + Number(p.amount || 0), 0);
+              await triggerAndroidNotification(
+                'Pengingat Pelunasan Pembayaran TPQ',
+                `Terdapat ${unpaid.length} tagihan belum lunas (Total Rp ${total.toLocaleString('id-ID')}). Mohon segera diselesaikan.`
+              );
+              localStorage.setItem(payKey, '1');
+            }
+          }
+        }
+
+        // 2. Pengingat 3 hari sebelum agenda / hari libur
+        const calSnap = await getDocs(collection(db, 'academic_calendar'));
+        for (const d of calSnap.docs) {
+          const ev = d.data();
+          const startDate = String(ev.startDate || ev.date || '').slice(0, 10);
+          if (startDate === h3Str) {
+            const calKey = `rem_cal_h3_${d.id}_${todayStr}`;
+            if (!localStorage.getItem(calKey)) {
+              const isHoliday = String(ev.type || ev.category || '').toLowerCase().includes('libur');
+              await triggerAndroidNotification(
+                `3 Hari Lagi: ${isHoliday ? 'Hari Libur' : 'Agenda'} TPQ`,
+                `${ev.title || 'Kegiatan TPQ'} pada ${startDate}.`
+              );
+              localStorage.setItem(calKey, '1');
+            }
+          }
+        }
+
+        // 3. Pengingat 1 hari sebelum ujian
+        const examSnap = await getDocs(collection(db, 'exam_periods'));
+        for (const d of examSnap.docs) {
+          const ex = d.data();
+          const startDate = String(ex.startDate || '').slice(0, 10);
+          if (startDate === h1Str) {
+            const exKey = `rem_exam_h1_${d.id}_${todayStr}`;
+            if (!localStorage.getItem(exKey)) {
+              await triggerAndroidNotification(
+                `Pengingat Ujian Besok: ${ex.title || 'Ujian TPQ'}`,
+                `Periode ujian dimulai besok (${startDate}). Mohon persiapkan ananda dengan baik.`
+              );
+              localStorage.setItem(exKey, '1');
+            }
+          }
+        }
+      } catch (err) {
+        console.warn('[FCM] Daily reminder check skipped:', err);
+      }
+    };
+
+    void runDailyChecks();
+  }, [userData?.username, userData?.role]);
+}

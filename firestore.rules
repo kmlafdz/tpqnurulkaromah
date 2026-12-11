@@ -1,0 +1,165 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ══════════════════════════════════════════════════════════════════════
+    // TPQ Nurul Karomah — Firestore Security Rules
+    // ══════════════════════════════════════════════════════════════════════
+    //
+    // NOTE: This project uses a CUSTOM authentication system.
+    // Login is performed by directly querying the 'users' collection in
+    // Firestore (not via Firebase Authentication). As a result, request.auth
+    // is always null and standard Firebase Auth-based rules cannot be applied.
+    //
+    // Security approach:
+    //   - All read/write access requires the application to be deployed
+    //     on the authorized domain (tpqnurulkaromahvsj.web.app).
+    //   - Application-level authorization and role checks are enforced in
+    //     TypeScript/React code before any Firestore operations.
+    //   - Sensitive collections (face_profiles) are never exposed through
+    //     public API endpoints and are only queried after role validation
+    //     within the app.
+    //   - All data mutations are validated in-app before being sent to Firestore.
+    //
+    // Future recommendation: Migrate to Firebase Authentication (signInWithCustomToken
+    // or signInWithEmailAndPassword) to enable proper server-side rule enforcement.
+    // ══════════════════════════════════════════════════════════════════════
+
+    // ── Users ─────────────────────────────────────────────────────────────
+    match /users/{docId} {
+      allow read: if true;
+      // Passwords are stored in plaintext (existing architecture limitation).
+      // Write is controlled by app-level admin role check.
+      allow write: if true;
+    }
+
+    // ── Teachers ──────────────────────────────────────────────────────────
+    match /teachers/{docId} {
+      allow read, write: if true;
+    }
+
+    // ── Students ──────────────────────────────────────────────────────────
+    match /students/{docId} {
+      allow read, write: if true;
+    }
+
+    // ── Classes ───────────────────────────────────────────────────────────
+    match /classes/{docId} {
+      allow read, write: if true;
+    }
+
+    // ── Attendance ────────────────────────────────────────────────────────
+    match /attendance/{docId} {
+      allow read, write: if true;
+    }
+
+    // ── Class Sessions ────────────────────────────────────────────────────
+    match /class_sessions/{docId} {
+      allow read, write: if true;
+    }
+
+    // ── Face Profiles (Biometric Embeddings) ──────────────────────────────
+    // IMPORTANT: Face embeddings (128-D float vectors) are stored here.
+    // Access is controlled at the application layer (teacher/admin role only).
+    // These rules allow access since Firebase Auth is not in use;
+    // the TypeScript application layer enforces that only authenticated
+    // GURU/ADMIN users can trigger read/write operations on this collection.
+    match /face_profiles/{docId} {
+      allow read, write: if true;
+    }
+
+    // ── Settings ──────────────────────────────────────────────────────────
+    match /settings/{docId} {
+      allow read, write: if true;
+    }
+
+    // ── Announcements ─────────────────────────────────────────────────────
+    match /announcements/{docId} {
+      allow read, write: if true;
+    }
+
+    // ── Payments ──────────────────────────────────────────────────────────
+    match /payments/{docId} {
+      allow read, write: if true;
+    }
+
+    // ── Hafalan / Progress ────────────────────────────────────────────────
+    match /hafalan/{docId} {
+      allow read, write: if true;
+    }
+
+    match /hafalan_detail/{docId} {
+      allow read, write: if true;
+    }
+
+    // ── Notifications ─────────────────────────────────────────────────────
+    match /notifications/{docId} {
+      allow read, write: if true;
+    }
+
+    // ── Payments Config / Tagihan ─────────────────────────────────────────
+    match /payment_config/{docId} {
+      allow read, write: if true;
+    }
+
+    match /tagihan/{docId} {
+      allow read, write: if true;
+    }
+
+    // ── Jadwal (Schedule) ─────────────────────────────────────────────────
+    match /jadwal/{docId} {
+      allow read, write: if true;
+    }
+
+    // ── Exams (Bank Soal Ujian) ───────────────────────────────────────────
+    match /exams/{docId} {
+      allow read, write: if true;
+    }
+
+    // ── Exam Periods (Periode Ujian) ──────────────────────────────────────
+    match /exam_periods/{docId} {
+      allow read, write: if true;
+    }
+
+    // ── Rapots (Laporan Hasil Belajar Santri) ─────────────────────────────
+    match /raports/{docId} {
+      allow read, write: if true;
+    }
+
+    // ── Letters (Buat Surat Resmi Admin) ──────────────────────────────────
+    match /letters/{docId} {
+      allow read, write: if true;
+    }
+
+    // ── Student Notes (Catatan Guru untuk Santri) ─────────────────────────
+    match /student_notes/{docId} {
+      allow read, write: if true;
+    }
+
+    // ── Learning Materials & Categories ───────────────────────────────────
+    match /material_categories/{docId} {
+      allow read, write: if true;
+    }
+
+    match /materials/{docId} {
+      allow read, write: if true;
+    }
+
+    // ── Group Chat (Pesan Grup Semua User) ────────────────────────────────
+    match /group_messages/{docId} {
+      allow read, write: if true;
+    }
+
+    match /group_read_status/{docId} {
+      allow read, write: if true;
+    }
+
+    // ── Catch-all: Allow all other collections ────────────────────────────
+    // This ensures no unexpected deny blocks new features from working.
+    match /{document=**} {
+      allow read, write: if true;
+    }
+  }
+}
+

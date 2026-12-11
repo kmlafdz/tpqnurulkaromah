@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "802923490200",
+    "project_id": "tpqnurulkaromahvsj",
+    "storage_bucket": "tpqnurulkaromahvsj.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:802923490200:android:d49754e100790c4a6019ed",
+        "android_client_info": {
+          "package_name": "com.tpq.nurulkaromah"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyC_KcP0qWTdKwjqbcFDbfN63QiQZ5W-RJM"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

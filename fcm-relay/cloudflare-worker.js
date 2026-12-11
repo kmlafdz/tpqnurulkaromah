@@ -1,0 +1,307 @@
+/**
+ * TPQ Nurul Karomah - Free FCM HTTP v1 Push Relay + Scheduled Reminders (Cloudflare Worker)
+ *
+ * Required Secrets (set via `wrangler secret put`):
+ *   - FIREBASE_SERVICE_ACCOUNT : full JSON content of tpqnurulkaromahvsj-firebase-adminsdk-*.json
+ *   - RELAY_SECRET             : shared secret matching VITE_FCM_RELAY_SECRET in frontend .env
+ */
+
+const CORS_HEADERS = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Methods': 'POST, OPTIONS',
+  'Access-Control-Allow-Headers': 'Content-Type, X-TPQ-Secret',
+};
+
+function base64UrlEncode(input) {
+  const bytes = typeof input === 'string' ? new TextEncoder().encode(input) : new Uint8Array(input);
+  let binary = '';
+  for (let i = 0; i < bytes.length; i++) binary += String.fromCharCode(bytes[i]);
+  return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+function pemToArrayBuffer(pem) {
+  const clean = pem
+    .replace(/-----BEGIN PRIVATE KEY-----/g, '')
+    .replace(/-----END PRIVATE KEY-----/g, '')
+    .replace(/\\n/g, '')
+    .replace(/\s+/g, '');
+  const binary = atob(clean);
+  const buffer = new ArrayBuffer(binary.length);
+  const view = new Uint8Array(buffer);
+  for (let i = 0; i < binary.length; i++) view[i] = binary.charCodeAt(i);
+  return buffer;
+}
+
+async function getGoogleAccessToken(serviceAccount, scopes) {
+  const now = Math.floor(Date.now() / 1000);
+  const header = base64UrlEncode(JSON.stringify({ alg: 'RS256', typ: 'JWT' }));
+  const claim = base64UrlEncode(
+    JSON.stringify({
+      iss: serviceAccount.client_email,
+      scope: scopes,
+      aud: 'https://oauth2.googleapis.com/token',
+      iat: now,
+      exp: now + 3600,
+    })
+  );
+  const unsignedJwt = `${header}.${claim}`;
+
+  const cryptoKey = await crypto.subtle.importKey(
+    'pkcs8',
+    pemToArrayBuffer(serviceAccount.private_key),
+    { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' },
+    false,
+    ['sign']
+  );
+
+  const signature = await crypto.subtle.sign(
+    'RSASSA-PKCS1-v1_5',
+    cryptoKey,
+    new TextEncoder().encode(unsignedJwt)
+  );
+
+  const assertion = `${unsignedJwt}.${base64UrlEncode(signature)}`;
+
+  const tokenRes = await fetch('https://oauth2.googleapis.com/token', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({
+      grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer',
+      assertion,
+    }),
+  });
+
+  if (!tokenRes.ok) {
+    throw new Error(`OAuth2 token error: ${tokenRes.status} ${await tokenRes.text()}`);
+  }
+
+  const tokenJson = await tokenRes.json();
+  return tokenJson.access_token;
+}
+
+function fsVal(field) {
+  if (!field) return undefined;
+  if ('stringValue' in field) return field.stringValue;
+  if ('integerValue' in field) return Number(field.integerValue);
+  if ('doubleValue' in field) return Number(field.doubleValue);
+  if ('booleanValue' in field) return Boolean(field.booleanValue);
+  return undefined;
+}
+
+async function listFirestoreDocs(projectId, accessToken, collectionName) {
+  const url = `https://firestore.googleapis.com/v1/projects/${projectId}/databases/(default)/documents/${collectionName}?pageSize=500`;
+  const res = await fetch(url, {
+    headers: { Authorization: `Bearer ${accessToken}` },
+  });
+  if (!res.ok) return [];
+  const json = await res.json();
+  return (json.documents || []).map((doc) => {
+    const out = {};
+    const fields = doc.fields || {};
+    for (const key of Object.keys(fields)) {
+      out[key] = fsVal(fields[key]);
+    }
+    return out;
+  });
+}
+
+async function sendFcmMessages(projectId, accessToken, tokens, title, body, extraData = {}) {
+  const uniqueTokens = [...new Set(tokens.filter((t) => typeof t === 'string' && t.trim()))];
+  if (uniqueTokens.length === 0) return [];
+  const fcmUrl = `https://fcm.googleapis.com/v1/projects/${projectId}/messages:send`;
+
+  const stringData = Object.fromEntries(
+    Object.entries({ title, body, ...extraData }).map(([k, v]) => [k, String(v ?? '')])
+  );
+
+  return Promise.all(
+    uniqueTokens.map(async (token) => {
+      const fcmRes = await fetch(fcmUrl, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          message: {
+            token,
+            notification: { title, body },
+            android: {
+              priority: 'high',
+              notification: {
+                channel_id: 'tpq_info_channel',
+                sound: 'default',
+              },
+            },
+            data: stringData,
+          },
+        }),
+      });
+      const text = await fcmRes.text();
+      return { token, ok: fcmRes.ok, status: fcmRes.status, response: text };
+    })
+  );
+}
+
+function getWibDateStr(daysOffset = 0) {
+  const nowUtc = Date.now();
+  const wibMs = nowUtc + 7 * 60 * 60 * 1000 + daysOffset * 86400 * 1000;
+  const d = new Date(wibMs);
+  const y = d.getUTCFullYear();
+  const m = String(d.getUTCMonth() + 1).padStart(2, '0');
+  const day = String(d.getUTCDate()).padStart(2, '0');
+  return { ymd: `${y}-${m}-${day}`, dayOfMonth: d.getUTCDate() };
+}
+
+export default {
+  async fetch(request, env) {
+    if (request.method === 'OPTIONS') {
+      return new Response(null, { status: 204, headers: CORS_HEADERS });
+    }
+
+    if (request.method !== 'POST') {
+      return new Response(JSON.stringify({ error: 'Method not allowed' }), {
+        status: 405,
+        headers: { ...CORS_HEADERS, 'Content-Type': 'application/json' },
+      });
+    }
+
+    try {
+      const providedSecret = request.headers.get('X-TPQ-Secret') || '';
+      if (env.RELAY_SECRET && providedSecret !== env.RELAY_SECRET) {
+        return new Response(JSON.stringify({ error: 'Unauthorized' }), {
+          status: 401,
+          headers: { ...CORS_HEADERS, 'Content-Type': 'application/json' },
+        });
+      }
+
+      const payload = await request.json();
+      const tokens = Array.isArray(payload.tokens)
+        ? payload.tokens
+        : payload.token
+          ? [String(payload.token)]
+          : [];
+
+      const title = String(payload.title || 'TPQ Nurul Karomah');
+      const body = String(payload.body || '');
+      const extraData = payload.data && typeof payload.data === 'object' ? payload.data : {};
+
+      if (tokens.length === 0 || !body) {
+        return new Response(JSON.stringify({ error: 'Missing tokens or body' }), {
+          status: 400,
+          headers: { ...CORS_HEADERS, 'Content-Type': 'application/json' },
+        });
+      }
+
+      const serviceAccount = JSON.parse(env.FIREBASE_SERVICE_ACCOUNT);
+      const projectId = env.FIREBASE_PROJECT_ID || serviceAccount.project_id || 'tpqnurulkaromahvsj';
+      const accessToken = await getGoogleAccessToken(
+        serviceAccount,
+        'https://www.googleapis.com/auth/firebase.messaging'
+      );
+
+      const results = await sendFcmMessages(projectId, accessToken, tokens, title, body, extraData);
+
+      return new Response(
+        JSON.stringify({
+          sent: results.filter((r) => r.ok).length,
+          failed: results.filter((r) => !r.ok).length,
+          results,
+        }),
+        {
+          status: 200,
+          headers: { ...CORS_HEADERS, 'Content-Type': 'application/json' },
+        }
+      );
+    } catch (err) {
+      return new Response(JSON.stringify({ error: String(err?.message || err) }), {
+        status: 500,
+        headers: { ...CORS_HEADERS, 'Content-Type': 'application/json' },
+      });
+    }
+  },
+
+  // Daily 08:00 WIB Cron Trigger: Date 28 Payment Reminder, H-3 Calendar/Holiday, H-1 Exam
+  async scheduled(_event, env) {
+    try {
+      const serviceAccount = JSON.parse(env.FIREBASE_SERVICE_ACCOUNT);
+      const projectId = env.FIREBASE_PROJECT_ID || serviceAccount.project_id || 'tpqnurulkaromahvsj';
+      const accessToken = await getGoogleAccessToken(
+        serviceAccount,
+        'https://www.googleapis.com/auth/firebase.messaging https://www.googleapis.com/auth/datastore'
+      );
+
+      const tokenDocs = await listFirestoreDocs(projectId, accessToken, 'fcmTokens');
+      const allTokens = tokenDocs.map((t) => t.token).filter(Boolean);
+      if (allTokens.length === 0) return;
+
+      const todayWib = getWibDateStr(0);
+      const h3Wib = getWibDateStr(3);
+      const h1Wib = getWibDateStr(1);
+
+      // 1. Tanggal 28: Pengingat Pelunasan Pembayaran
+      if (todayWib.dayOfMonth === 28) {
+        const payments = await listFirestoreDocs(projectId, accessToken, 'payments');
+        const unpaidByStudent = new Map();
+        for (const p of payments) {
+          if (p.status === 'BELUM_BAYAR' && p.studentId) {
+            const cur = unpaidByStudent.get(p.studentId) || { count: 0, total: 0 };
+            cur.count += 1;
+            cur.total += Number(p.amount || 0);
+            unpaidByStudent.set(p.studentId, cur);
+          }
+        }
+        for (const [studentId, info] of unpaidByStudent.entries()) {
+          const studentTokens = tokenDocs
+            .filter((t) => t.username === studentId)
+            .map((t) => t.token);
+          if (studentTokens.length > 0) {
+            await sendFcmMessages(
+              projectId,
+              accessToken,
+              studentTokens,
+              'Pengingat Pelunasan Pembayaran TPQ',
+              `Terdapat ${info.count} tagihan belum lunas (Total Rp ${info.total.toLocaleString('id-ID')}). Mohon segera diselesaikan.`,
+              { category: 'Pembayaran' }
+            );
+          }
+        }
+      }
+
+      // 2. H-3 Agenda / Hari Libur
+      const calDocs = await listFirestoreDocs(projectId, accessToken, 'academic_calendar');
+      for (const ev of calDocs) {
+        const startDate = String(ev.startDate || ev.date || '').slice(0, 10);
+        if (startDate === h3Wib.ymd) {
+          const isHoliday = String(ev.type || ev.category || '').toLowerCase().includes('libur');
+          await sendFcmMessages(
+            projectId,
+            accessToken,
+            allTokens,
+            `3 Hari Lagi: ${isHoliday ? 'Hari Libur' : 'Agenda'} TPQ`,
+            `${ev.title || 'Kegiatan TPQ'} pada ${startDate}.`,
+            { category: 'Kalender' }
+          );
+        }
+      }
+
+      // 3. H-1 Ujian
+      const examDocs = await listFirestoreDocs(projectId, accessToken, 'exam_periods');
+      for (const ex of examDocs) {
+        const startDate = String(ex.startDate || '').slice(0, 10);
+        if (startDate === h1Wib.ymd) {
+          await sendFcmMessages(
+            projectId,
+            accessToken,
+            allTokens,
+            `Pengingat Ujian Besok: ${ex.title || 'Ujian TPQ'}`,
+            `Periode ujian dimulai besok (${startDate}). Mohon persiapkan ananda dengan baik.`,
+            { category: 'Ujian' }
+          );
+        }
+      }
+    } catch (err) {
+      console.error('[Cron] Scheduled reminder failed:', err);
+    }
+  },
+};

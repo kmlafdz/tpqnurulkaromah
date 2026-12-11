@@ -1,0 +1,219 @@
+use std::sync::{Mutex, OnceLock};
+use tauri::{AppHandle, Emitter};
+
+static APP_HANDLE: OnceLock<AppHandle> = OnceLock::new();
+static LATEST_FCM_TOKEN: OnceLock<Mutex<Option<String>>> = OnceLock::new();
+static PENDING_CHAT_REPLIES: OnceLock<Mutex<Vec<String>>> = OnceLock::new();
+
+#[cfg(target_os = "android")]
+static ANDROID_JVM: OnceLock<jni::JavaVM> = OnceLock::new();
+
+#[tauri::command]
+fn get_fcm_token() -> Option<String> {
+  LATEST_FCM_TOKEN
+    .get_or_init(|| Mutex::new(None))
+    .lock()
+    .ok()
+    .and_then(|guard| guard.clone())
+}
+
+#[tauri::command]
+fn take_pending_chat_replies() -> Vec<String> {
+  let lock = PENDING_CHAT_REPLIES.get_or_init(|| Mutex::new(Vec::new()));
+  if let Ok(mut guard) = lock.lock() {
+    let items = guard.clone();
+    guard.clear();
+    return items;
+  }
+  Vec::new()
+}
+
+#[tauri::command]
+fn show_local_notification(title: String, body: String) {
+  #[cfg(target_os = "android")]
+  {
+    if let Some(jvm) = ANDROID_JVM.get() {
+      if let Ok(mut env) = jvm.attach_current_thread() {
+        if let (Ok(j_title), Ok(j_body)) = (env.new_string(&title), env.new_string(&body)) {
+          let _ = env.call_static_method(
+            "com/tpq/nurulkaromah/TpqFcmBridge",
+            "showLocalNotification",
+            "(Ljava/lang/String;Ljava/lang/String;)V",
+            &[jni::objects::JValue::Object(&j_title), jni::objects::JValue::Object(&j_body)],
+          );
+        }
+      }
+    }
+  }
+  #[cfg(not(target_os = "android"))]
+  {
+    let _ = (title, body);
+  }
+}
+
+#[tauri::command]
+fn show_chat_notification(sender: String, body: String) {
+  #[cfg(target_os = "android")]
+  {
+    if let Some(jvm) = ANDROID_JVM.get() {
+      if let Ok(mut env) = jvm.attach_current_thread() {
+        if let (Ok(j_sender), Ok(j_body)) = (env.new_string(&sender), env.new_string(&body)) {
+          let _ = env.call_static_method(
+            "com/tpq/nurulkaromah/TpqFcmBridge",
+            "showChatNotificationFromRust",
+            "(Ljava/lang/String;Ljava/lang/String;)V",
+            &[jni::objects::JValue::Object(&j_sender), jni::objects::JValue::Object(&j_body)],
+          );
+        }
+      }
+    }
+  }
+  #[cfg(not(target_os = "android"))]
+  {
+    let _ = (sender, body);
+  }
+}
+
+#[tauri::command]
+fn clear_chat_notifications() {
+  #[cfg(target_os = "android")]
+  {
+    if let Some(jvm) = ANDROID_JVM.get() {
+      if let Ok(mut env) = jvm.attach_current_thread() {
+        let _ = env.call_static_method(
+          "com/tpq/nurulkaromah/TpqFcmBridge",
+          "clearChatNotifications",
+          "()V",
+          &[],
+        );
+      }
+    }
+  }
+}
+
+#[tauri::command]
+fn save_file_to_downloads(file_name: String, mime_type: String, base64_data: String) -> bool {
+  #[cfg(target_os = "android")]
+  {
+    if let Some(jvm) = ANDROID_JVM.get() {
+      if let Ok(mut env) = jvm.attach_current_thread() {
+        if let (Ok(j_name), Ok(j_mime), Ok(j_data)) = (
+          env.new_string(&file_name),
+          env.new_string(&mime_type),
+          env.new_string(&base64_data),
+        ) {
+          if let Ok(res) = env.call_static_method(
+            "com/tpq/nurulkaromah/TpqFcmBridge",
+            "saveFileToDownloads",
+            "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Z",
+            &[
+              jni::objects::JValue::Object(&j_name),
+              jni::objects::JValue::Object(&j_mime),
+              jni::objects::JValue::Object(&j_data),
+            ],
+          ) {
+            return res.z().unwrap_or(false);
+          }
+        }
+      }
+    }
+    false
+  }
+  #[cfg(not(target_os = "android"))]
+  {
+    let _ = (file_name, mime_type, base64_data);
+    false
+  }
+}
+
+#[cfg(target_os = "android")]
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_tpq_nurulkaromah_TpqFcmBridge_nativeInitBridge(
+  env: jni::JNIEnv,
+  _class: jni::objects::JClass,
+) {
+  if let Ok(vm) = env.get_java_vm() {
+    let _ = ANDROID_JVM.set(vm);
+  }
+}
+
+#[cfg(target_os = "android")]
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_tpq_nurulkaromah_TpqFcmBridge_nativeOnNewToken(
+  mut env: jni::JNIEnv,
+  _class: jni::objects::JClass,
+  token: jni::objects::JString,
+) {
+  if let Ok(vm) = env.get_java_vm() {
+    let _ = ANDROID_JVM.set(vm);
+  }
+  if let Ok(token_jstr) = env.get_string(&token) {
+    let token_str: String = token_jstr.into();
+    let lock = LATEST_FCM_TOKEN.get_or_init(|| Mutex::new(None));
+    if let Ok(mut guard) = lock.lock() {
+      *guard = Some(token_str.clone());
+    }
+    if let Some(app) = APP_HANDLE.get() {
+      let _ = app.emit("fcm-token-received", token_str);
+    }
+  }
+}
+
+#[cfg(target_os = "android")]
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_tpq_nurulkaromah_TpqFcmBridge_nativeOnChatReply(
+  mut env: jni::JNIEnv,
+  _class: jni::objects::JClass,
+  reply_text: jni::objects::JString,
+) {
+  if let Ok(vm) = env.get_java_vm() {
+    let _ = ANDROID_JVM.set(vm);
+  }
+  if let Ok(reply_jstr) = env.get_string(&reply_text) {
+    let text: String = reply_jstr.into();
+    if let Some(app) = APP_HANDLE.get() {
+      let _ = app.emit("fcm-chat-reply", text);
+    } else {
+      let lock = PENDING_CHAT_REPLIES.get_or_init(|| Mutex::new(Vec::new()));
+      if let Ok(mut guard) = lock.lock() {
+        guard.push(text);
+      }
+    }
+  }
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+  tauri::Builder::default()
+    .invoke_handler(tauri::generate_handler![
+      get_fcm_token,
+      take_pending_chat_replies,
+      show_local_notification,
+      show_chat_notification,
+      clear_chat_notifications,
+      save_file_to_downloads
+    ])
+    .setup(|app| {
+      let handle = app.handle().clone();
+      let _ = APP_HANDLE.set(handle.clone());
+
+      if let Some(lock) = LATEST_FCM_TOKEN.get() {
+        if let Ok(guard) = lock.lock() {
+          if let Some(token) = guard.as_ref() {
+            let _ = handle.emit("fcm-token-received", token.clone());
+          }
+        }
+      }
+
+      if cfg!(debug_assertions) {
+        app.handle().plugin(
+          tauri_plugin_log::Builder::default()
+            .level(log::LevelFilter::Info)
+            .build(),
+        )?;
+      }
+      Ok(())
+    })
+    .run(tauri::generate_context!())
+    .expect("error while building tauri application");
+}

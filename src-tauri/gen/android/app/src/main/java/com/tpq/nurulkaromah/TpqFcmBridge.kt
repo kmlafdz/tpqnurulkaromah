@@ -1,0 +1,324 @@
+package com.tpq.nurulkaromah
+
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.ContentValues
+import android.content.Context
+import android.content.Intent
+import android.os.Build
+import android.os.Environment
+import android.os.Handler
+import android.os.Looper
+import android.provider.MediaStore
+import android.util.Base64
+import android.widget.Toast
+import androidx.core.app.NotificationCompat
+import androidx.core.app.Person
+import androidx.core.app.RemoteInput
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.io.FileOutputStream
+
+object TpqFcmBridge {
+    private const val PREFS_NAME = "tpq_fcm_prefs"
+    private const val KEY_FCM_TOKEN = "fcm_token"
+    private const val KEY_CHAT_HISTORY = "chat_notif_history"
+    private const val KEY_PENDING_REPLIES = "pending_chat_replies"
+    const val KEY_TEXT_REPLY = "key_text_reply"
+    const val CHAT_NOTIFICATION_ID = 7701
+
+    @Volatile
+    private var appContext: Context? = null
+
+    @JvmStatic
+    external fun nativeInitBridge()
+
+    @JvmStatic
+    external fun nativeOnNewToken(token: String)
+
+    @JvmStatic
+    external fun nativeOnChatReply(replyText: String)
+
+    fun init(context: Context) {
+        appContext = context.applicationContext
+        try {
+            nativeInitBridge()
+        } catch (_: Throwable) {
+        }
+        flushPendingRepliesToRust(context.applicationContext)
+    }
+
+    fun saveAndForwardToken(context: Context, token: String) {
+        appContext = context.applicationContext
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putString(KEY_FCM_TOKEN, token)
+            .apply()
+        forwardTokenToRust(token)
+    }
+
+    fun forwardTokenToRust(token: String) {
+        try {
+            nativeOnNewToken(token)
+        } catch (_: Throwable) {
+        }
+    }
+
+    fun getSavedToken(context: Context): String? {
+        return context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getString(KEY_FCM_TOKEN, null)
+    }
+
+    private fun ensureChannel(context: Context): NotificationManager {
+        val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val channel = NotificationChannel(
+                TpqFirebaseMessagingService.CHANNEL_ID,
+                TpqFirebaseMessagingService.CHANNEL_NAME,
+                NotificationManager.IMPORTANCE_HIGH
+            ).apply {
+                description = "Notifikasi informasi absensi, pembayaran, pesan, dan pengumuman TPQ Nurul Karomah"
+                enableVibration(true)
+            }
+            manager.createNotificationChannel(channel)
+        }
+        return manager
+    }
+
+    @JvmStatic
+    fun showLocalNotification(title: String, body: String) {
+        val ctx = appContext ?: return
+        showLocalNotificationWithContext(ctx, title, body)
+    }
+
+    fun showLocalNotificationWithContext(context: Context, title: String, body: String) {
+        val manager = ensureChannel(context)
+        val intent = Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+        }
+        val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            PendingIntent.FLAG_ONE_SHOT or PendingIntent.FLAG_IMMUTABLE
+        } else {
+            PendingIntent.FLAG_ONE_SHOT
+        }
+        val pendingIntent = PendingIntent.getActivity(context, 0, intent, flags)
+
+        val notification = NotificationCompat.Builder(context, TpqFirebaseMessagingService.CHANNEL_ID)
+            .setSmallIcon(R.mipmap.ic_launcher)
+            .setContentTitle(title)
+            .setContentText(body)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setAutoCancel(true)
+            .setContentIntent(pendingIntent)
+            .build()
+
+        val notificationId = (System.currentTimeMillis() % 100000).toInt() + 1000
+        manager.notify(notificationId, notification)
+    }
+
+    @JvmStatic
+    fun showChatNotificationFromRust(sender: String, body: String) {
+        val ctx = appContext ?: return
+        showChatNotification(ctx, sender, body)
+    }
+
+    /**
+     * WhatsApp-style grouped chat notification (MessagingStyle + Direct Inline Reply)
+     */
+    fun showChatNotification(context: Context, senderName: String, messageText: String) {
+        appContext = context.applicationContext
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val raw = prefs.getString(KEY_CHAT_HISTORY, "[]") ?: "[]"
+        val arr = try { JSONArray(raw) } catch (_: Throwable) { JSONArray() }
+
+        val entry = JSONObject().apply {
+            put("sender", senderName.ifBlank { "Grup TPQ" })
+            put("text", messageText)
+            put("time", System.currentTimeMillis())
+        }
+        arr.put(entry)
+
+        // Keep last 8 messages in the grouped conversation notification
+        val trimmed = JSONArray()
+        val startIdx = maxOf(0, arr.length() - 8)
+        for (i in startIdx until arr.length()) {
+            trimmed.put(arr.getJSONObject(i))
+        }
+        prefs.edit().putString(KEY_CHAT_HISTORY, trimmed.toString()).apply()
+
+        renderGroupedChatNotification(context, trimmed)
+    }
+
+    fun handleInlineChatReply(context: Context, replyText: String) {
+        appContext = context.applicationContext
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+
+        // 1. Append own reply into MessagingStyle notification so Android confirms send
+        val raw = prefs.getString(KEY_CHAT_HISTORY, "[]") ?: "[]"
+        val arr = try { JSONArray(raw) } catch (_: Throwable) { JSONArray() }
+        arr.put(
+            JSONObject().apply {
+                put("sender", "Anda")
+                put("text", replyText)
+                put("time", System.currentTimeMillis())
+            }
+        )
+        prefs.edit().putString(KEY_CHAT_HISTORY, arr.toString()).apply()
+        renderGroupedChatNotification(context, arr)
+
+        // 2. Queue pending reply & forward to Rust/WebView
+        val pendingRaw = prefs.getString(KEY_PENDING_REPLIES, "[]") ?: "[]"
+        val pendingArr = try { JSONArray(pendingRaw) } catch (_: Throwable) { JSONArray() }
+        pendingArr.put(replyText)
+        prefs.edit().putString(KEY_PENDING_REPLIES, pendingArr.toString()).apply()
+
+        try {
+            nativeOnChatReply(replyText)
+        } catch (_: Throwable) {
+        }
+    }
+
+    fun flushPendingRepliesToRust(context: Context) {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val pendingRaw = prefs.getString(KEY_PENDING_REPLIES, "[]") ?: "[]"
+        val pendingArr = try { JSONArray(pendingRaw) } catch (_: Throwable) { JSONArray() }
+        if (pendingArr.length() == 0) return
+
+        for (i in 0 until pendingArr.length()) {
+            val txt = pendingArr.optString(i, "").trim()
+            if (txt.isNotEmpty()) {
+                try {
+                    nativeOnChatReply(txt)
+                } catch (_: Throwable) {
+                }
+            }
+        }
+        prefs.edit().putString(KEY_PENDING_REPLIES, "[]").apply()
+    }
+
+    private fun renderGroupedChatNotification(context: Context, messages: JSONArray) {
+        val manager = ensureChannel(context)
+
+        val me = Person.Builder().setName("Anda").build()
+        val style = NotificationCompat.MessagingStyle(me)
+            .setConversationTitle("Grup Komunikasi TPQ Nurul Karomah")
+            .setGroupConversation(true)
+
+        for (i in 0 until messages.length()) {
+            val obj = messages.optJSONObject(i) ?: continue
+            val sender = obj.optString("sender", "Grup TPQ")
+            val text = obj.optString("text", "")
+            val time = obj.optLong("time", System.currentTimeMillis())
+            val person = if (sender == "Anda") me else Person.Builder().setName(sender).build()
+            style.addMessage(text, time, person)
+        }
+
+        val openIntent = Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+        }
+        val openFlags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        } else {
+            PendingIntent.FLAG_UPDATE_CURRENT
+        }
+        val openPendingIntent = PendingIntent.getActivity(context, CHAT_NOTIFICATION_ID, openIntent, openFlags)
+
+        // Direct Inline Reply action (RemoteInput requires FLAG_MUTABLE on Android 12+)
+        val remoteInput = RemoteInput.Builder(KEY_TEXT_REPLY)
+            .setLabel("Balas pesan grup...")
+            .build()
+
+        val replyIntent = Intent(context, TpqReplyReceiver::class.java)
+        val replyFlags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE
+        } else {
+            PendingIntent.FLAG_UPDATE_CURRENT
+        }
+        val replyPendingIntent = PendingIntent.getBroadcast(
+            context,
+            CHAT_NOTIFICATION_ID + 1,
+            replyIntent,
+            replyFlags
+        )
+
+        val replyAction = NotificationCompat.Action.Builder(
+            android.R.drawable.ic_menu_send,
+            "Balas",
+            replyPendingIntent
+        )
+            .addRemoteInput(remoteInput)
+            .setAllowGeneratedReplies(true)
+            .build()
+
+        val notification = NotificationCompat.Builder(context, TpqFirebaseMessagingService.CHANNEL_ID)
+            .setSmallIcon(R.mipmap.ic_launcher)
+            .setStyle(style)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setCategory(NotificationCompat.CATEGORY_MESSAGE)
+            .setAutoCancel(true)
+            .setOnlyAlertOnce(false)
+            .setContentIntent(openPendingIntent)
+            .addAction(replyAction)
+            .build()
+
+        manager.notify(CHAT_NOTIFICATION_ID, notification)
+    }
+
+    @JvmStatic
+    fun clearChatNotifications() {
+        val ctx = appContext ?: return
+        ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putString(KEY_CHAT_HISTORY, "[]")
+            .apply()
+        val manager = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        manager.cancel(CHAT_NOTIFICATION_ID)
+    }
+
+    @JvmStatic
+    fun saveFileToDownloads(fileName: String, mimeType: String, base64Data: String): Boolean {
+        val ctx = appContext ?: return false
+        return try {
+            val cleanBase64 = if (base64Data.contains(",")) {
+                base64Data.substringAfter(",")
+            } else {
+                base64Data
+            }
+            val bytes = Base64.decode(cleanBase64, Base64.DEFAULT)
+            val safeName = fileName.ifBlank { "dokumen_tpq_${System.currentTimeMillis()}" }
+
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                val values = ContentValues().apply {
+                    put(MediaStore.Downloads.DISPLAY_NAME, safeName)
+                    put(MediaStore.Downloads.MIME_TYPE, mimeType.ifBlank { "application/octet-stream" })
+                    put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)
+                }
+                val uri = ctx.contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+                    ?: return false
+                ctx.contentResolver.openOutputStream(uri)?.use { out ->
+                    out.write(bytes)
+                }
+            } else {
+                val dir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+                if (!dir.exists()) dir.mkdirs()
+                val outFile = File(dir, safeName)
+                FileOutputStream(outFile).use { out ->
+                    out.write(bytes)
+                }
+            }
+
+            Handler(Looper.getMainLooper()).post {
+                Toast.makeText(ctx, "Berhasil disimpan ke Download: $safeName", Toast.LENGTH_LONG).show()
+            }
+            true
+        } catch (e: Throwable) {
+            Handler(Looper.getMainLooper()).post {
+                Toast.makeText(ctx, "Gagal menyimpan file: ${e.message}", Toast.LENGTH_LONG).show()
+            }
+            false
+        }
+    }
+}

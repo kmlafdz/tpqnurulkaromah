@@ -1,0 +1,10 @@
+name = "tpq-fcm-relay"
+main = "cloudflare-worker.js"
+compatibility_date = "2026-01-01"
+
+[vars]
+FIREBASE_PROJECT_ID = "tpqnurulkaromahvsj"
+
+# Daily 01:00 UTC = 08:00 WIB for scheduled reminders (date 28 payment, H-3 calendar, H-1 exam)
+[triggers]
+crons = ["0 1 * * *"]
