@@ -3,8 +3,8 @@
 > Taman Pendidikan Al-Qur'an (TPQ) Nurul Karomah adalah lembaga pendidikan Al-Qur'an untuk anak-anak yang memadukan pembinaan karakter Islami (Tahsin, Tahfidz, Fiqih, Adab) dengan sistem informasi digital dan aplikasi Android untuk wali santri.
 
 ## Halaman Utama
-- [Beranda TPQ Nurul Karomah](https://tpqnurulkaromahvsj.web.app/): Profil lembaga, struktur pengurus, program pembelajaran, galeri kegiatan, pendaftaran santri baru, dan tautan unduh aplikasi Android.
-- [Portal Login](https://tpqnurulkaromahvsj.web.app/login): Akses masuk khusus Admin, Guru, dan Wali Santri terdaftar.
+- [Beranda TPQ Nurul Karomah](https://tpqnurulkaromah.my.id/): Profil lembaga, struktur pengurus, program pembelajaran, galeri kegiatan, pendaftaran santri baru, dan tautan unduh aplikasi Android.
+- [Portal Login](https://tpqnurulkaromah.my.id/login): Akses masuk khusus Admin, Guru, dan Wali Santri terdaftar.
 
 ## Program Pembelajaran
 - **Tahsin Al-Qur'an & Iqro**: Pembelajaran membaca Al-Qur'an sesuai kaidah makharijul huruf dan ilmu tajwid.
@@ -16,5 +16,5 @@
 - Nama resmi: TPQ Nurul Karomah (Taman Pendidikan Al-Qur'an Nurul Karomah).
 - Pembina: Mochamad Samsudin, S.Kep,. Ns.
 - Ketua TPQ: Fitriyani, S. Pd.I.
-- Situs web resmi: https://tpqnurulkaromahvsj.web.app/
+- Situs web resmi: https://tpqnurulkaromah.my.id/
 - Aplikasi Android: Tersedia langsung di halaman beranda mobile untuk pemantauan kehadiran, materi belajar, rapot digital, pembayaran SPP, dan komunikasi grup bersama guru.

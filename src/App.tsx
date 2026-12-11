@@ -1,4 +1,6 @@
-import { BrowserRouter as Router, Routes, Route, Navigate } from 'react-router-dom';
+import { useEffect, useState } from 'react';
+import { BrowserRouter as Router, Routes, Route, Navigate, useNavigate } from 'react-router-dom';
+import { AnimatePresence, motion } from 'framer-motion';
 import { isNativeApp } from './lib/platform';
 import { useFcmSync } from './lib/fcm';
 import { AlertConfirmProvider } from './components/AlertConfirm';
@@ -40,9 +42,29 @@ import ParentMateri from './pages/parent/ParentMateri';
 import ParentKalender from './pages/parent/ParentKalender';
 import PesanPage from './pages/Pesan';
 
+function NativeRouteBridge() {
+  const navigate = useNavigate();
+  useEffect(() => {
+    const handler = (e: Event) => {
+      const path = (e as CustomEvent<string>).detail;
+      if (path) navigate(path);
+    };
+    window.addEventListener('tpq-navigate', handler);
+    return () => window.removeEventListener('tpq-navigate', handler);
+  }, [navigate]);
+  return null;
+}
+
 function App() {
   useFcmSync();
   const nativeApp = isNativeApp();
+  const [showIntro, setShowIntro] = useState<boolean>(() => nativeApp);
+
+  useEffect(() => {
+    if (!showIntro) return;
+    const timer = window.setTimeout(() => setShowIntro(false), 1600);
+    return () => window.clearTimeout(timer);
+  }, [showIntro]);
 
   if (nativeApp && typeof document !== 'undefined') {
     document.documentElement.classList.add('native-app');
@@ -50,8 +72,28 @@ function App() {
 
   return (
     <Router>
+      <NativeRouteBridge />
       <ScrollToTop />
       <AlertConfirmProvider>
+        <AnimatePresence>
+          {showIntro && (
+            <motion.div
+              key="tpq-intro-splash"
+              initial={{ x: 0 }}
+              animate={{ x: 0 }}
+              exit={{ x: '-100%' }}
+              transition={{ duration: 0.45, ease: [0.32, 0.72, 0, 1] }}
+              onClick={() => setShowIntro(false)}
+              className="fixed inset-0 z-[100] bg-white overflow-hidden"
+            >
+              <img
+                src="/intro.jpeg"
+                alt="TPQ Nurul Karomah"
+                className="w-full h-full object-cover object-center select-none"
+              />
+            </motion.div>
+          )}
+        </AnimatePresence>
         <div className="min-h-screen bg-background text-foreground">
           <Routes>
             <Route path="/" element={nativeApp ? <Navigate to="/login" replace /> : <LandingPage />} />
