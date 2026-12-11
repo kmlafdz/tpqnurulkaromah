@@ -170,6 +170,49 @@ export default {
       return new Response(null, { status: 204, headers: CORS_HEADERS });
     }
 
+    const url = new URL(request.url);
+
+    // Public APK download endpoint backed by R2 over trusted workers.dev TLS
+    if (
+      (request.method === 'GET' || request.method === 'HEAD') &&
+      url.pathname === '/download/TPQ.Nurul.Karomah.apk'
+    ) {
+      if (!env.APK_BUCKET) {
+        return new Response('APK storage not configured', { status: 500 });
+      }
+      const rangeHeader = request.headers.get('Range');
+      const obj = await env.APK_BUCKET.get('TPQ.Nurul.Karomah.apk', {
+        range: rangeHeader ? request.headers : undefined,
+      });
+      if (!obj) {
+        return new Response('APK not found', { status: 404 });
+      }
+      const headers = new Headers();
+      obj.writeHttpMetadata(headers);
+      headers.set('Content-Type', 'application/vnd.android.package-archive');
+      headers.set('Content-Disposition', 'attachment; filename="TPQ Nurul Karomah.apk"');
+      headers.set('Accept-Ranges', 'bytes');
+      headers.set('ETag', obj.httpEtag);
+      headers.set('Cache-Control', 'public, max-age=300');
+
+      if (obj.range && 'offset' in obj.range && 'length' in obj.range) {
+        const start = obj.range.offset;
+        const end = start + obj.range.length - 1;
+        headers.set('Content-Range', `bytes ${start}-${end}/${obj.size}`);
+        headers.set('Content-Length', String(obj.range.length));
+        return new Response(request.method === 'HEAD' ? null : obj.body, {
+          status: 206,
+          headers,
+        });
+      }
+
+      headers.set('Content-Length', String(obj.size));
+      return new Response(request.method === 'HEAD' ? null : obj.body, {
+        status: 200,
+        headers,
+      });
+    }
+
     if (request.method !== 'POST') {
       return new Response(JSON.stringify({ error: 'Method not allowed' }), {
         status: 405,
