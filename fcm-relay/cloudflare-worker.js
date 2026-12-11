@@ -113,17 +113,21 @@ async function sendFcmMessages(projectId, accessToken, tokens, title, body, extr
   const stringData = Object.fromEntries(
     Object.entries({ title, body, ...extraData }).map(([k, v]) => [k, String(v ?? '')])
   );
+  const isChatMessage = String(extraData.category || '').toLowerCase() === 'pesan';
 
   return Promise.all(
     uniqueTokens.map(async (token) => {
-      const fcmRes = await fetch(fcmUrl, {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${accessToken}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          message: {
+      const messageBody = isChatMessage
+        ? {
+            // High-priority data-only so Android always calls TpqFirebaseMessagingService.onMessageReceived()
+            // to render WhatsApp-style grouped MessagingStyle + inline Reply action.
+            token,
+            android: {
+              priority: 'high',
+            },
+            data: stringData,
+          }
+        : {
             token,
             notification: { title, body },
             android: {
@@ -134,8 +138,15 @@ async function sendFcmMessages(projectId, accessToken, tokens, title, body, extr
               },
             },
             data: stringData,
-          },
-        }),
+          };
+
+      const fcmRes = await fetch(fcmUrl, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ message: messageBody }),
       });
       const text = await fcmRes.text();
       return { token, ok: fcmRes.ok, status: fcmRes.status, response: text };
