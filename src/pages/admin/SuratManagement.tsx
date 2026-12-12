@@ -176,11 +176,13 @@ export default function SuratManagement() {
       closingText: letter.closingText,
       signerRole: letter.signerRole,
       signerName: letter.signerName,
-      signerSignaturePng: letter.signerSignaturePng,
+      ...(letter.signerSignaturePng ? { signerSignaturePng: letter.signerSignaturePng } : {}),
       secondarySignerEnabled: Boolean(letter.secondarySignerEnabled),
       secondarySignerRole: letter.secondarySignerRole || 'Sekretaris TPQ',
       secondarySignerName: letter.secondarySignerName || '',
-      secondarySignerSignaturePng: letter.secondarySignerSignaturePng,
+      ...(letter.secondarySignerSignaturePng
+        ? { secondarySignerSignaturePng: letter.secondarySignerSignaturePng }
+        : {}),
       createdBy: letter.createdBy || currentUsername,
     });
     setViewMode('editor');
@@ -189,13 +191,16 @@ export default function SuratManagement() {
   const handleDuplicateLetter = async (letter: LetterDocument) => {
     const newId = `surat_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
     const now = new Date().toISOString();
-    const copy: Omit<LetterDocument, 'id'> = {
+    const rawCopy: Record<string, any> = {
       ...letter,
       subject: `${letter.subject} (Salinan)`,
       createdBy: currentUsername,
       createdAt: now,
       updatedAt: now,
     };
+    const copy = Object.fromEntries(
+      Object.entries(rawCopy).filter(([, v]) => v !== undefined)
+    ) as Omit<LetterDocument, 'id'>;
     try {
       await setDoc(doc(db, 'letters', newId), copy);
       showAlert('Berhasil', 'Surat berhasil diduplikasi.', 'success');
@@ -240,13 +245,18 @@ export default function SuratManagement() {
     try {
       const id = editingId || `surat_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
       const now = new Date().toISOString();
-      const payload: Omit<LetterDocument, 'id'> = {
+      const rawPayload: Record<string, any> = {
         ...form,
         subject: form.subject.trim(),
         letterNumber: form.letterNumber.trim(),
         createdAt: createdAtOrig || now,
         updatedAt: now,
       };
+      if (!rawPayload.signerSignaturePng) delete rawPayload.signerSignaturePng;
+      if (!rawPayload.secondarySignerSignaturePng) delete rawPayload.secondarySignerSignaturePng;
+      const payload = Object.fromEntries(
+        Object.entries(rawPayload).filter(([, v]) => v !== undefined)
+      ) as Omit<LetterDocument, 'id'>;
       await setDoc(doc(db, 'letters', id), payload);
       setEditingId(id);
       setCreatedAtOrig(payload.createdAt);

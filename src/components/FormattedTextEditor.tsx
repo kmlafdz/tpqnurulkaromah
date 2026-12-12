@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Bold, Italic, Underline } from 'lucide-react';
+import { Bold, Italic, List, ListOrdered, Underline } from 'lucide-react';
 import { parseFormattedText } from '@/lib/examTypes';
 
 interface FormattedTextEditorProps {
@@ -166,6 +166,57 @@ export default function FormattedTextEditor({
     emitChange();
   };
 
+  const insertListPrefix = (kind: 'bullet' | 'number') => {
+    const el = editorRef.current;
+    if (!el) return;
+    el.focus();
+
+    let prefix = '• ';
+    if (kind === 'number') {
+      const existingLines = serializeNode(el, true).split('\n');
+      let nextNum = 1;
+      for (let i = existingLines.length - 1; i >= 0; i--) {
+        const m = existingLines[i].trim().match(/^(\d+)\.\s+/);
+        if (m) {
+          nextNum = parseInt(m[1], 10) + 1;
+          break;
+        }
+      }
+      prefix = `${nextNum}. `;
+    }
+
+    const sel = window.getSelection();
+    if (sel && sel.rangeCount > 0 && el.contains(sel.anchorNode)) {
+      const range = sel.getRangeAt(0);
+      const selectedText = range.toString();
+      if (selectedText && selectedText.includes('\n')) {
+        const lines = selectedText.split('\n');
+        let num = 1;
+        const formatted = lines
+          .map((line) => {
+            const clean = line.trim();
+            if (!clean) return '';
+            return kind === 'bullet' ? `• ${clean}` : `${num++}. ${clean}`;
+          })
+          .join('\n');
+        document.execCommand('insertText', false, formatted);
+        emitChange();
+        return;
+      }
+      // If cursor is not at start of a line, add newline first unless current text is empty
+      const beforeRange = range.cloneRange();
+      beforeRange.selectNodeContents(el);
+      beforeRange.setEnd(range.startContainer, range.startOffset);
+      const textBefore = beforeRange.toString();
+      const needsNewLine = textBefore.length > 0 && !textBefore.endsWith('\n');
+      document.execCommand('insertText', false, (needsNewLine ? '\n' : '') + prefix);
+    } else {
+      const hasContent = (el.textContent || '').trim().length > 0;
+      document.execCommand('insertText', false, (hasContent ? '\n' : '') + prefix);
+    }
+    emitChange();
+  };
+
   const handleKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
     if (!multiline && e.key === 'Enter') {
       e.preventDefault();
@@ -241,8 +292,31 @@ export default function FormattedTextEditor({
           >
             <Underline className="w-3.5 h-3.5" />
           </button>
+          <span className="w-px h-4 bg-slate-300 mx-0.5" />
+          <button
+            type="button"
+            onMouseDown={(e) => {
+              e.preventDefault();
+              insertListPrefix('bullet');
+            }}
+            title="Sisipkan Poin (•)"
+            className="p-1.5 rounded text-xs text-slate-600 hover:bg-slate-200/80 transition-colors cursor-pointer"
+          >
+            <List className="w-3.5 h-3.5" />
+          </button>
+          <button
+            type="button"
+            onMouseDown={(e) => {
+              e.preventDefault();
+              insertListPrefix('number');
+            }}
+            title="Sisipkan Poin Bernomor (1. 2. 3.)"
+            className="p-1.5 rounded text-xs text-slate-600 hover:bg-slate-200/80 transition-colors cursor-pointer"
+          >
+            <ListOrdered className="w-3.5 h-3.5" />
+          </button>
           <span className="ml-auto text-[10px] text-slate-400 hidden sm:inline">
-            Blok teks lalu klik B / I / U
+            Blok teks lalu klik B / I / U / Poin
           </span>
         </div>
       ) : null}

@@ -48,6 +48,11 @@ function renderFormattedBidiHtml(text: string): string {
     .join('');
 }
 
+function isListParagraph(text: string): boolean {
+  const plain = text.replace(/<\/?(?:b|i|u)>/gi, '').trim();
+  return /^(?:•|-|\d+\.)\s+/.test(plain);
+}
+
 function renderFormattedParagraphsHtml(text: string): string {
   if (!text) return '';
   const normalized = text.replace(/\r\n/g, '\n');
@@ -57,7 +62,10 @@ function renderFormattedParagraphsHtml(text: string): string {
     .filter(Boolean);
   if (paragraphs.length === 0) return '';
   return paragraphs
-    .map((p) => `<p class="letter-para">${renderFormattedBidiHtml(p)}</p>`)
+    .map((p) => {
+      const cls = isListParagraph(p) ? 'letter-para letter-list-item' : 'letter-para';
+      return `<p class="${cls}">${renderFormattedBidiHtml(p)}</p>`;
+    })
     .join('');
 }
 
@@ -153,6 +161,7 @@ function xmlPara(
     spaceAfter?: number;
     line?: number;
     indentLeft?: number;
+    hanging?: number;
   } = {}
 ): string {
   const {
@@ -161,11 +170,14 @@ function xmlPara(
     spaceAfter = 80,
     line = 360,
     indentLeft = 0,
+    hanging = 0,
   } = opts;
   return (
     `<w:p><w:pPr>` +
     `<w:spacing w:before="${spaceBefore}" w:after="${spaceAfter}" w:line="${line}" w:lineRule="auto"/>` +
-    (indentLeft > 0 ? `<w:ind w:left="${indentLeft}"/>` : '') +
+    (indentLeft > 0 || hanging > 0
+      ? `<w:ind w:left="${indentLeft}"${hanging > 0 ? ` w:hanging="${hanging}"` : ''}/>`
+      : '') +
     `<w:jc w:val="${align}"/>` +
     `</w:pPr>${runs}</w:p>`
   );
@@ -260,12 +272,14 @@ export async function exportLetterToDocx(letter: LetterDocument): Promise<void> 
       .map((p) => p.trim())
       .filter(Boolean);
     bodyParagraphs.forEach((para) => {
+      const isList = isListParagraph(para);
       bodyParts.push(
         xmlPara(buildFormattedXmlRuns(para, { sizeHalfPt: 22 }), {
           align: 'both',
           spaceBefore: 0,
-          spaceAfter: 160,
+          spaceAfter: isList ? 80 : 160,
           line: 360,
+          ...(isList ? { indentLeft: 480, hanging: 240 } : {}),
         })
       );
     });
@@ -605,6 +619,7 @@ export async function buildLetterPrintHtml(letter: LetterDocument): Promise<stri
     }
     .letter-para { margin: 0 0 10px 0; }
     .letter-para:last-child { margin-bottom: 0; }
+    .letter-list-item { padding-left: 22px; text-indent: -16px; margin-bottom: 5px; }
     .sig-space { height: 64px; display: flex; align-items: center; justify-content: center; }
     .sig-img { max-height: 58px; max-width: 170px; object-fit: contain; display: block; margin: 0 auto; }
     .sig-name { font-weight: 700; text-decoration: underline; }
