@@ -357,11 +357,27 @@ export async function exportMaterialToDocx(item: MaterialItem): Promise<void> {
 export function sanitizeMaterialHtml(html: string): string {
   const parser = new DOMParser();
   const doc = parser.parseFromString(html || '', 'text/html');
-  doc.querySelectorAll('script, iframe, object, embed, style').forEach((el) => el.remove());
+  doc
+    .querySelectorAll('script, iframe, object, embed, style, base, meta, link, form, svg, math')
+    .forEach((el) => el.remove());
+
+  const urlAttrs = ['href', 'src', 'xlink:href', 'action', 'formaction', 'poster'];
   doc.querySelectorAll('*').forEach((el) => {
     Array.from(el.attributes).forEach((attr) => {
-      if (attr.name.toLowerCase().startsWith('on')) {
+      const name = attr.name.toLowerCase();
+      if (name.startsWith('on') || name === 'srcdoc') {
         el.removeAttribute(attr.name);
+        return;
+      }
+      if (urlAttrs.includes(name)) {
+        const val = attr.value.replace(/[\u0000-\u001F\u007F\s]+/g, '').toLowerCase();
+        if (
+          val.startsWith('javascript:') ||
+          val.startsWith('vbscript:') ||
+          val.startsWith('data:text/html')
+        ) {
+          el.removeAttribute(attr.name);
+        }
       }
     });
   });

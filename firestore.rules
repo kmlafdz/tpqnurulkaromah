@@ -146,19 +146,35 @@ service cloud.firestore {
       allow read, write: if true;
     }
 
+    // ── Active Collections (Explicitly Allowlisted) ────────────────────────
+    match /academic_calendar/{docId} { allow read, write: if true; }
+    match /admin_announcements/{docId} { allow read, write: if true; }
+    match /audit_logs/{docId} { allow read, write: if true; }
+    match /cash_transactions/{docId} { allow read, write: if true; }
+    match /counters/{docId} { allow read, write: if true; }
+    match /custom_notifications/{docId} { allow read, write: if true; }
+    match /fcmTokens/{docId} { allow read, write: if true; }
+    match /gallery/{docId} { allow read, write: if true; }
+    match /gallery_categories/{docId} { allow read, write: if true; }
+    match /hero_slideshow/{docId} { allow read, write: if true; }
+    match /teacher_attendance/{docId} { allow read, write: if true; }
+
     // ── Group Chat (Pesan Grup Semua User) ────────────────────────────────
     match /group_messages/{docId} {
-      allow read, write: if true;
+      allow read: if true;
+      allow create, update: if request.resource.data.keys().hasAll(['senderId', 'senderName', 'createdAt'])
+        && request.resource.data.senderId is string
+        && request.resource.data.senderName is string;
+      allow delete: if true;
     }
 
     match /group_read_status/{docId} {
       allow read, write: if true;
     }
 
-    // ── Catch-all: Allow all other collections ────────────────────────────
-    // This ensures no unexpected deny blocks new features from working.
+    // ── Catch-all: Deny unlisted collections by default ─────────────────────
     match /{document=**} {
-      allow read, write: if true;
+      allow read, write: if false;
     }
   }
 }

@@ -6,11 +6,26 @@
  *   - RELAY_SECRET             : shared secret matching VITE_FCM_RELAY_SECRET in frontend .env
  */
 
-const CORS_HEADERS = {
-  'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Methods': 'POST, OPTIONS',
-  'Access-Control-Allow-Headers': 'Content-Type, X-TPQ-Secret',
-};
+const ALLOWED_ORIGINS = new Set([
+  'https://tpqnurulkaromah.my.id',
+  'https://tpqnurulkaromahvsj.web.app',
+  'https://tpqnurulkaromahvsj.firebaseapp.com',
+  'http://tauri.localhost',
+  'https://tauri.localhost',
+  'http://localhost:5173',
+  'http://127.0.0.1:5173',
+]);
+
+function getCorsHeaders(request) {
+  const origin = request.headers.get('Origin') || '';
+  const allowOrigin = ALLOWED_ORIGINS.has(origin) ? origin : 'https://tpqnurulkaromah.my.id';
+  return {
+    'Access-Control-Allow-Origin': allowOrigin,
+    'Access-Control-Allow-Methods': 'POST, OPTIONS',
+    'Access-Control-Allow-Headers': 'Content-Type, X-TPQ-Secret',
+    Vary: 'Origin',
+  };
+}
 
 function base64UrlEncode(input) {
   const bytes = typeof input === 'string' ? new TextEncoder().encode(input) : new Uint8Array(input);
@@ -199,8 +214,10 @@ function getWibDateStr(daysOffset = 0) {
 
 export default {
   async fetch(request, env) {
+    const corsHeaders = getCorsHeaders(request);
+
     if (request.method === 'OPTIONS') {
-      return new Response(null, { status: 204, headers: CORS_HEADERS });
+      return new Response(null, { status: 204, headers: corsHeaders });
     }
 
     const url = new URL(request.url);
@@ -249,7 +266,7 @@ export default {
     if (request.method !== 'POST') {
       return new Response(JSON.stringify({ error: 'Method not allowed' }), {
         status: 405,
-        headers: { ...CORS_HEADERS, 'Content-Type': 'application/json' },
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
       });
     }
 
@@ -258,25 +275,26 @@ export default {
       if (env.RELAY_SECRET && providedSecret !== env.RELAY_SECRET) {
         return new Response(JSON.stringify({ error: 'Unauthorized' }), {
           status: 401,
-          headers: { ...CORS_HEADERS, 'Content-Type': 'application/json' },
+          headers: { ...corsHeaders, 'Content-Type': 'application/json' },
         });
       }
 
       const payload = await request.json();
-      const tokens = Array.isArray(payload.tokens)
+      const rawTokens = Array.isArray(payload.tokens)
         ? payload.tokens
         : payload.token
           ? [String(payload.token)]
           : [];
+      const tokens = rawTokens.slice(0, 500);
 
-      const title = String(payload.title || 'TPQ Nurul Karomah');
-      const body = String(payload.body || '');
+      const title = String(payload.title || 'TPQ Nurul Karomah').slice(0, 160);
+      const body = String(payload.body || '').slice(0, 1000);
       const extraData = payload.data && typeof payload.data === 'object' ? payload.data : {};
 
       if (tokens.length === 0 || !body) {
         return new Response(JSON.stringify({ error: 'Missing tokens or body' }), {
           status: 400,
-          headers: { ...CORS_HEADERS, 'Content-Type': 'application/json' },
+          headers: { ...corsHeaders, 'Content-Type': 'application/json' },
         });
       }
 
@@ -297,13 +315,13 @@ export default {
         }),
         {
           status: 200,
-          headers: { ...CORS_HEADERS, 'Content-Type': 'application/json' },
+          headers: { ...corsHeaders, 'Content-Type': 'application/json' },
         }
       );
     } catch (err) {
       return new Response(JSON.stringify({ error: String(err?.message || err) }), {
         status: 500,
-        headers: { ...CORS_HEADERS, 'Content-Type': 'application/json' },
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
       });
     }
   },
