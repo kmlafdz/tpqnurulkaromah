@@ -48,6 +48,45 @@ function renderFormattedBidiHtml(text: string): string {
     .join('');
 }
 
+function renderFormattedParagraphsHtml(text: string): string {
+  if (!text) return '';
+  const normalized = text.replace(/\r\n/g, '\n');
+  const paragraphs = normalized
+    .split(/\n+/)
+    .map((p) => p.trim())
+    .filter(Boolean);
+  if (paragraphs.length === 0) return '';
+  return paragraphs
+    .map((p) => `<p class="letter-para">${renderFormattedBidiHtml(p)}</p>`)
+    .join('');
+}
+
+function buildSignatureDrawingParaXml(rId: string, docPrId: number): string {
+  // ~135px wide x 54px tall signature in EMUs (1px ≈ 9525 EMU)
+  const cx = 1285875;
+  const cy = 514350;
+  return (
+    `<w:p><w:pPr><w:spacing w:before="40" w:after="40"/><w:jc w:val="center"/></w:pPr>` +
+    `<w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0">` +
+    `<wp:extent cx="${cx}" cy="${cy}"/>` +
+    `<wp:effectExtent l="0" t="0" r="0" b="0"/>` +
+    `<wp:docPr id="${docPrId}" name="Signature${docPrId}"/>` +
+    `<wp:cNvGraphicFramePr><a:graphicFrameLocks xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" noChangeAspect="1"/></wp:cNvGraphicFramePr>` +
+    `<a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">` +
+    `<a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">` +
+    `<pic:pic xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture">` +
+    `<pic:nvPicPr><pic:cNvPr id="${docPrId}" name="Signature${docPrId}"/><pic:cNvPicPr/></pic:nvPicPr>` +
+    `<pic:blipFill><a:blip r:embed="${rId}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill>` +
+    `<pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm>` +
+    `<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr>` +
+    `</pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>`
+  );
+}
+
+function dataUrlToBase64(dataUrl: string): string {
+  return dataUrl.includes(',') ? dataUrl.split(',')[1] : dataUrl;
+}
+
 function buildFormattedXmlRuns(
   text: string,
   opts: { bold?: boolean; italic?: boolean; underline?: boolean; sizeHalfPt?: number } = {}
@@ -213,16 +252,23 @@ export async function exportLetterToDocx(letter: LetterDocument): Promise<void> 
     })
   );
 
-  // Main Body
+  // Main Body (separate paragraphs with spacing after each paragraph)
   if (letter.body.trim()) {
-    bodyParts.push(
-      xmlPara(buildFormattedXmlRuns(letter.body, { sizeHalfPt: 22 }), {
-        align: 'both',
-        spaceBefore: 40,
-        spaceAfter: 120,
-        line: 360,
-      })
-    );
+    const bodyParagraphs = letter.body
+      .replace(/\r\n/g, '\n')
+      .split(/\n+/)
+      .map((p) => p.trim())
+      .filter(Boolean);
+    bodyParagraphs.forEach((para) => {
+      bodyParts.push(
+        xmlPara(buildFormattedXmlRuns(para, { sizeHalfPt: 22 }), {
+          align: 'both',
+          spaceBefore: 0,
+          spaceAfter: 160,
+          line: 360,
+        })
+      );
+    });
   }
 
   // Optional Event Details table
@@ -253,23 +299,73 @@ export async function exportLetterToDocx(letter: LetterDocument): Promise<void> 
     }
   }
 
-  // Closing text
+  // Closing text (separate paragraphs with spacing after each paragraph)
   if (letter.closingText.trim()) {
-    bodyParts.push(
-      xmlPara(buildFormattedXmlRuns(letter.closingText, { sizeHalfPt: 22 }), {
-        align: 'both',
-        spaceBefore: 140,
-        spaceAfter: 240,
-        line: 360,
-      })
-    );
+    const closingParagraphs = letter.closingText
+      .replace(/\r\n/g, '\n')
+      .split(/\n+/)
+      .map((p) => p.trim())
+      .filter(Boolean);
+    closingParagraphs.forEach((para, idx) => {
+      const isLast = idx === closingParagraphs.length - 1;
+      bodyParts.push(
+        xmlPara(buildFormattedXmlRuns(para, { sizeHalfPt: 22 }), {
+          align: 'both',
+          spaceBefore: idx === 0 ? 120 : 0,
+          spaceAfter: isLast ? 240 : 160,
+          line: 360,
+        })
+      );
+    });
+  }
+
+  // Embed optional PNG signatures into word/media/ & rels
+  let mainSigRelId: string | null = null;
+  let secSigRelId: string | null = null;
+  const relsFile = zip.file('word/_rels/document.xml.rels');
+  if (relsFile && (letter.signerSignaturePng || (letter.secondarySignerEnabled && letter.secondarySignerSignaturePng))) {
+    let relsXml = await relsFile.async('string');
+    const newRels: string[] = [];
+    if (letter.signerSignaturePng) {
+      mainSigRelId = `rIdSigMain${Date.now()}`;
+      zip.file('word/media/sig_main.png', dataUrlToBase64(letter.signerSignaturePng), { base64: true });
+      newRels.push(
+        `<Relationship Id="${mainSigRelId}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/sig_main.png"/>`
+      );
+    }
+    if (letter.secondarySignerEnabled && letter.secondarySignerSignaturePng) {
+      secSigRelId = `rIdSigSec${Date.now()}`;
+      zip.file('word/media/sig_sec.png', dataUrlToBase64(letter.secondarySignerSignaturePng), { base64: true });
+      newRels.push(
+        `<Relationship Id="${secSigRelId}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/sig_sec.png"/>`
+      );
+    }
+    if (newRels.length > 0) {
+      relsXml = relsXml.replace('</Relationships>', `${newRels.join('')}</Relationships>`);
+      zip.file('word/_rels/document.xml.rels', relsXml);
+      const ctFile = zip.file('[Content_Types].xml');
+      if (ctFile) {
+        let ctXml = await ctFile.async('string');
+        if (!ctXml.includes('Extension="png"')) {
+          ctXml = ctXml.replace('<Types ', '<Types ').replace(
+            '</Types>',
+            '<Default Extension="png" ContentType="image/png"/></Types>'
+          );
+          zip.file('[Content_Types].xml', ctXml);
+        }
+      }
+    }
   }
 
   // Signature block
-  const sigCell = (topLabel: string, role: string, name: string) =>
+  const sigCell = (topLabel: string, role: string, name: string, sigRelId: string | null, docPrId: number) =>
     xmlNoBorderCell(
       xmlPara(buildFormattedXmlRuns(topLabel, { sizeHalfPt: 22 }), { align: 'center', spaceAfter: 0 }) +
-        xmlPara(buildFormattedXmlRuns(role, { sizeHalfPt: 22 }), { align: 'center', spaceAfter: 520 }) +
+        xmlPara(buildFormattedXmlRuns(role, { sizeHalfPt: 22 }), {
+          align: 'center',
+          spaceAfter: sigRelId ? 60 : 520,
+        }) +
+        (sigRelId ? buildSignatureDrawingParaXml(sigRelId, docPrId) : '') +
         xmlPara(buildFormattedXmlRuns(`( ${name || '..........................'} )`, { bold: true, underline: true, sizeHalfPt: 22 }), {
           align: 'center',
           spaceAfter: 0,
@@ -282,8 +378,8 @@ export async function exportLetterToDocx(letter: LetterDocument): Promise<void> 
       `<w:tbl><w:tblPr><w:tblW w:w="9000" w:type="dxa"/>` +
         `<w:tblBorders><w:top w:val="none"/><w:left w:val="none"/><w:bottom w:val="none"/><w:right w:val="none"/><w:insideH w:val="none"/><w:insideV w:val="none"/></w:tblBorders></w:tblPr>` +
         `<w:tr>` +
-        sigCell('Mengetahui,', letter.secondarySignerRole, letter.secondarySignerName) +
-        sigCell(`${letter.city || 'Bekasi'}, ${dateLabel}`, letter.signerRole, letter.signerName) +
+        sigCell('Mengetahui,', letter.secondarySignerRole, letter.secondarySignerName, secSigRelId, 901) +
+        sigCell(`${letter.city || 'Bekasi'}, ${dateLabel}`, letter.signerRole, letter.signerName, mainSigRelId, 902) +
         `</w:tr></w:tbl>`
     );
   } else {
@@ -299,8 +395,9 @@ export async function exportLetterToDocx(letter: LetterDocument): Promise<void> 
           }) +
             xmlPara(buildFormattedXmlRuns(letter.signerRole, { sizeHalfPt: 22 }), {
               align: 'center',
-              spaceAfter: 520,
+              spaceAfter: mainSigRelId ? 60 : 520,
             }) +
+            (mainSigRelId ? buildSignatureDrawingParaXml(mainSigRelId, 902) : '') +
             xmlPara(
               buildFormattedXmlRuns(`( ${letter.signerName || '..........................'} )`, {
                 bold: true,
@@ -378,18 +475,23 @@ export async function buildLetterPrintHtml(letter: LetterDocument): Promise<stri
       )
       .join('');
 
+  const renderSigImg = (png?: string) =>
+    png
+      ? `<div class="sig-space has-img"><img class="sig-img" src="${png}" alt="Tanda tangan digital" /></div>`
+      : `<div class="sig-space"></div>`;
+
   const sigHtml = letter.secondarySignerEnabled
     ? `<div class="sig-grid two-cols">
         <div>
           <div>Mengetahui,</div>
           <div>${escapeHtml(letter.secondarySignerRole || '')}</div>
-          <div class="sig-space"></div>
+          ${renderSigImg(letter.secondarySignerSignaturePng)}
           <div class="sig-name">( ${escapeHtml(letter.secondarySignerName || '..........................')} )</div>
         </div>
         <div>
           <div>${escapeHtml(letter.city || 'Bekasi')}, ${escapeHtml(dateLabel)}</div>
           <div>${escapeHtml(letter.signerRole || '')}</div>
-          <div class="sig-space"></div>
+          ${renderSigImg(letter.signerSignaturePng)}
           <div class="sig-name">( ${escapeHtml(letter.signerName || '..........................')} )</div>
         </div>
       </div>`
@@ -397,7 +499,7 @@ export async function buildLetterPrintHtml(letter: LetterDocument): Promise<stri
         <div class="sig-single">
           <div>${escapeHtml(letter.city || 'Bekasi')}, ${escapeHtml(dateLabel)}</div>
           <div>${escapeHtml(letter.signerRole || '')}</div>
-          <div class="sig-space"></div>
+          ${renderSigImg(letter.signerSignaturePng)}
           <div class="sig-name">( ${escapeHtml(letter.signerName || '..........................')} )</div>
         </div>
       </div>`;
@@ -501,7 +603,10 @@ export async function buildLetterPrintHtml(letter: LetterDocument): Promise<stri
       width: 240px;
       text-align: center;
     }
-    .sig-space { height: 64px; }
+    .letter-para { margin: 0 0 10px 0; }
+    .letter-para:last-child { margin-bottom: 0; }
+    .sig-space { height: 64px; display: flex; align-items: center; justify-content: center; }
+    .sig-img { max-height: 58px; max-width: 170px; object-fit: contain; display: block; margin: 0 auto; }
     .sig-name { font-weight: 700; text-decoration: underline; }
     @media print {
       body { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
@@ -536,11 +641,11 @@ export async function buildLetterPrintHtml(letter: LetterDocument): Promise<stri
             <div>${escapeHtml(letter.recipientPlace || 'di Tempat')}</div>
           </div>
 
-          <div class="letter-body">${renderFormattedBidiHtml(letter.body)}</div>
+          <div class="letter-body">${renderFormattedParagraphsHtml(letter.body)}</div>
 
           ${eventRowsHtml ? `<table class="event-table">${eventRowsHtml}</table>` : ''}
 
-          <div class="letter-closing">${renderFormattedBidiHtml(letter.closingText)}</div>
+          <div class="letter-closing">${renderFormattedParagraphsHtml(letter.closingText)}</div>
 
           ${sigHtml}
         </td>

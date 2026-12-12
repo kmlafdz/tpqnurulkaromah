@@ -7,6 +7,7 @@ export interface SendPushOptions {
   category?: string;
   senderName?: string;
   targetUsername?: string;
+  targetUsernames?: string[];
   targetRole?: 'admin' | 'teacher' | 'parent';
   excludeUsername?: string;
 }
@@ -33,11 +34,17 @@ export async function sendPushNotification(opts: SendPushOptions): Promise<void>
     }
 
     const snap = await getDocs(q);
+    const targetSet =
+      opts.targetUsernames && opts.targetUsernames.length > 0
+        ? new Set(opts.targetUsernames)
+        : null;
+
     const tokens: string[] = [];
     snap.forEach((d) => {
       const data = d.data();
       if (!data?.token) return;
       if (opts.excludeUsername && data.username === opts.excludeUsername) return;
+      if (targetSet && !targetSet.has(String(data.username || ''))) return;
       tokens.push(String(data.token));
     });
 

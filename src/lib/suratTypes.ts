@@ -28,9 +28,11 @@ export interface LetterDocument {
   closingText: string;
   signerRole: string;
   signerName: string;
+  signerSignaturePng?: string;
   secondarySignerEnabled: boolean;
   secondarySignerRole: string;
   secondarySignerName: string;
+  secondarySignerSignaturePng?: string;
   createdBy: string;
   createdAt: string;
   updatedAt: string;

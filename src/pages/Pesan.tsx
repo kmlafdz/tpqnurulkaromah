@@ -18,7 +18,6 @@ import { useAuthStore, type UserRole } from '@/store/authStore';
 import { useAlertConfirm } from '@/components/AlertConfirm';
 import { compressQuestionImage } from '@/lib/examTypes';
 import {
-  AtSign,
   Copy,
   ExternalLink,
   ImagePlus,
@@ -27,7 +26,6 @@ import {
   Pencil,
   Reply,
   Send,
-  Slash,
   Trash2,
   X,
 } from 'lucide-react';
@@ -952,36 +950,6 @@ export default function PesanPage() {
               className="h-10 w-10 rounded-full bg-slate-100 hover:bg-violet-100 text-slate-600 hover:text-[#5A29D6] flex items-center justify-center transition-colors cursor-pointer shrink-0"
             >
               <ImagePlus className="w-4 h-4 sm:w-5 sm:h-5" />
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setTriggerQuery('');
-                setTriggerMode((m) => (m === 'mention' ? 'none' : 'mention'));
-              }}
-              title="Tag Wali Santri (@)"
-              className={`h-10 w-10 rounded-full flex items-center justify-center transition-colors cursor-pointer shrink-0 ${
-                triggerMode === 'mention'
-                  ? 'bg-[#5A29D6] text-white'
-                  : 'bg-slate-100 hover:bg-violet-100 text-slate-600 hover:text-[#5A29D6]'
-              }`}
-            >
-              <AtSign className="w-4 h-4" />
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setTriggerQuery('');
-                setTriggerMode((m) => (m === 'command' ? 'none' : 'command'));
-              }}
-              title="Sisipkan /halaman"
-              className={`h-10 w-10 rounded-full flex items-center justify-center transition-colors cursor-pointer shrink-0 ${
-                triggerMode === 'command'
-                  ? 'bg-[#5A29D6] text-white'
-                  : 'bg-slate-100 hover:bg-violet-100 text-slate-600 hover:text-[#5A29D6]'
-              }`}
-            >
-              <Slash className="w-4 h-4" />
             </button>
           </>
         )}

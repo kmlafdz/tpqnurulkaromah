@@ -85,6 +85,9 @@ function fsVal(field) {
   if ('integerValue' in field) return Number(field.integerValue);
   if ('doubleValue' in field) return Number(field.doubleValue);
   if ('booleanValue' in field) return Boolean(field.booleanValue);
+  if ('arrayValue' in field) {
+    return (field.arrayValue?.values || []).map((v) => fsVal(v)).filter((v) => v !== undefined);
+  }
   return undefined;
 }
 
@@ -96,12 +99,32 @@ async function listFirestoreDocs(projectId, accessToken, collectionName) {
   if (!res.ok) return [];
   const json = await res.json();
   return (json.documents || []).map((doc) => {
-    const out = {};
+    const out = { _docName: doc.name };
     const fields = doc.fields || {};
     for (const key of Object.keys(fields)) {
       out[key] = fsVal(fields[key]);
     }
     return out;
+  });
+}
+
+async function patchFirestoreDoc(accessToken, docName, fieldsMap) {
+  if (!docName) return;
+  const fieldNames = Object.keys(fieldsMap);
+  const mask = fieldNames.map((f) => `updateMask.fieldPaths=${encodeURIComponent(f)}`).join('&');
+  const fields = {};
+  for (const k of fieldNames) {
+    const val = fieldsMap[k];
+    if (typeof val === 'boolean') fields[k] = { booleanValue: val };
+    else fields[k] = { stringValue: String(val ?? '') };
+  }
+  await fetch(`https://firestore.googleapis.com/v1/${docName}?${mask}`, {
+    method: 'PATCH',
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({ fields }),
   });
 }
 
@@ -161,7 +184,17 @@ function getWibDateStr(daysOffset = 0) {
   const y = d.getUTCFullYear();
   const m = String(d.getUTCMonth() + 1).padStart(2, '0');
   const day = String(d.getUTCDate()).padStart(2, '0');
-  return { ymd: `${y}-${m}-${day}`, dayOfMonth: d.getUTCDate() };
+  const hour = d.getUTCHours();
+  const minute = d.getUTCMinutes();
+  const hhmm = `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`;
+  return {
+    ymd: `${y}-${m}-${day}`,
+    dayOfMonth: d.getUTCDate(),
+    dayOfWeek: d.getUTCDay(),
+    hour,
+    minute,
+    hhmm,
+  };
 }
 
 export default {
@@ -292,6 +325,63 @@ export default {
       const todayWib = getWibDateStr(0);
       const h3Wib = getWibDateStr(3);
       const h1Wib = getWibDateStr(1);
+
+      // A. Custom & Recurring Admin Notifications (checked every 15 min)
+      const customDocs = await listFirestoreDocs(projectId, accessToken, 'custom_notifications');
+      for (const cn of customDocs) {
+        if (!cn.active) continue;
+        if (cn.lastSentDate === todayWib.ymd) continue;
+        const targetTime = String(cn.timeWib || '08:00');
+        if (todayWib.hhmm < targetTime) continue;
+
+        let shouldSend = false;
+        if (cn.scheduleMode === 'once_scheduled') {
+          if (String(cn.scheduledDate || '') === todayWib.ymd) shouldSend = true;
+        } else if (cn.scheduleMode === 'daily') {
+          shouldSend = true;
+        } else if (cn.scheduleMode === 'weekly') {
+          if (Number(cn.dayOfWeek) === todayWib.dayOfWeek) shouldSend = true;
+        } else if (cn.scheduleMode === 'monthly') {
+          if (Number(cn.dayOfMonth) === todayWib.dayOfMonth) shouldSend = true;
+        }
+        if (!shouldSend) continue;
+
+        let targetTokens = [];
+        if (cn.targetType === 'all') {
+          targetTokens = allTokens;
+        } else if (cn.targetType === 'parent' || cn.targetType === 'teacher') {
+          targetTokens = tokenDocs
+            .filter((t) => t.role === cn.targetType)
+            .map((t) => t.token);
+        } else if (cn.targetType === 'specific' && Array.isArray(cn.targetUsernames)) {
+          const userSet = new Set(cn.targetUsernames.map(String));
+          targetTokens = tokenDocs
+            .filter((t) => userSet.has(String(t.username || '')))
+            .map((t) => t.token);
+        }
+
+        if (targetTokens.length > 0) {
+          await sendFcmMessages(
+            projectId,
+            accessToken,
+            targetTokens,
+            String(cn.title || 'Informasi TPQ Nurul Karomah'),
+            String(cn.body || ''),
+            { category: 'Pengumuman' }
+          );
+        }
+
+        const updates = { lastSentDate: todayWib.ymd };
+        if (cn.scheduleMode === 'once_scheduled') {
+          updates.active = false;
+        }
+        await patchFirestoreDoc(accessToken, cn._docName, updates);
+      }
+
+      // B. Daily 08:00 WIB fixed reminders (run once per day in 08:00-08:14 WIB window)
+      if (!(todayWib.hour === 8 && todayWib.minute < 15)) {
+        return;
+      }
 
       // 1. Tanggal 28: Pengingat Pelunasan Pembayaran
       if (todayWib.dayOfMonth === 28) {

@@ -40,8 +40,40 @@ import {
   Search,
   Sparkles,
   Trash2,
+  Upload,
   User,
+  X,
 } from 'lucide-react';
+
+async function compressSignaturePng(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const img = new Image();
+      img.onload = () => {
+        const maxWidth = 420;
+        const scale = img.width > maxWidth ? maxWidth / img.width : 1;
+        const w = Math.max(1, Math.round(img.width * scale));
+        const h = Math.max(1, Math.round(img.height * scale));
+        const canvas = document.createElement('canvas');
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          resolve(String(reader.result || ''));
+          return;
+        }
+        ctx.clearRect(0, 0, w, h);
+        ctx.drawImage(img, 0, 0, w, h);
+        resolve(canvas.toDataURL('image/png'));
+      };
+      img.onerror = () => reject(new Error('Gagal membaca gambar PNG.'));
+      img.src = String(reader.result || '');
+    };
+    reader.onerror = () => reject(new Error('Gagal membaca file tanda tangan.'));
+    reader.readAsDataURL(file);
+  });
+}
 
 export default function SuratManagement() {
   const { userData } = useAuthStore();
@@ -144,9 +176,11 @@ export default function SuratManagement() {
       closingText: letter.closingText,
       signerRole: letter.signerRole,
       signerName: letter.signerName,
+      signerSignaturePng: letter.signerSignaturePng,
       secondarySignerEnabled: Boolean(letter.secondarySignerEnabled),
       secondarySignerRole: letter.secondarySignerRole || 'Sekretaris TPQ',
       secondarySignerName: letter.secondarySignerName || '',
+      secondarySignerSignaturePng: letter.secondarySignerSignaturePng,
       createdBy: letter.createdBy || currentUsername,
     });
     setViewMode('editor');
@@ -761,6 +795,57 @@ export default function SuratManagement() {
             </div>
           </div>
 
+          {/* Digital Signature PNG Utama */}
+          <div className="space-y-2 p-3.5 rounded-2xl bg-slate-50 border border-slate-200/80">
+            <Label className="text-xs font-bold text-slate-700">
+              Tanda Tangan Digital Utama (Format PNG Transparan, Opsional)
+            </Label>
+            <div className="flex flex-wrap items-center gap-3">
+              <label className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-white border border-slate-200 hover:border-[#5A29D6] text-xs font-bold text-slate-700 cursor-pointer shadow-2xs transition-colors">
+                <Upload className="w-3.5 h-3.5 text-[#5A29D6]" />
+                <span>{form.signerSignaturePng ? 'Ganti File PNG' : 'Upload TTD (.png)'}</span>
+                <input
+                  type="file"
+                  accept="image/png,.png"
+                  className="hidden"
+                  onChange={async (e) => {
+                    const f = e.target.files?.[0];
+                    e.target.value = '';
+                    if (!f) return;
+                    if (!f.type.includes('png') && !f.name.toLowerCase().endsWith('.png')) {
+                      showAlert('Format Tidak Sesuai', 'Harap pilih file gambar berformat .PNG.', 'warning');
+                      return;
+                    }
+                    try {
+                      const dataUrl = await compressSignaturePng(f);
+                      setForm((prev) => ({ ...prev, signerSignaturePng: dataUrl }));
+                    } catch (err: any) {
+                      showAlert('Gagal', err?.message || 'Gagal memuat tanda tangan.', 'error');
+                    }
+                  }}
+                />
+              </label>
+
+              {form.signerSignaturePng && (
+                <div className="flex items-center gap-2 bg-white px-3 py-1.5 rounded-xl border border-slate-200">
+                  <img
+                    src={form.signerSignaturePng}
+                    alt="TTD Utama"
+                    className="h-10 w-auto max-w-[120px] object-contain"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setForm((prev) => ({ ...prev, signerSignaturePng: undefined }))}
+                    className="p-1 rounded-lg text-rose-500 hover:bg-rose-50 cursor-pointer"
+                    title="Hapus Tanda Tangan"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+              )}
+            </div>
+          </div>
+
           <label className="flex items-center gap-2.5 pt-2 cursor-pointer">
             <input
               type="checkbox"
@@ -776,22 +861,76 @@ export default function SuratManagement() {
           </label>
 
           {form.secondarySignerEnabled && (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-1">
-              <div className="space-y-1.5">
-                <Label className="font-bold text-slate-700">Jabatan Penandatangan Kedua</Label>
-                <Input
-                  value={form.secondarySignerRole}
-                  onChange={(e) => setForm({ ...form, secondarySignerRole: e.target.value })}
-                  placeholder="Sekretaris / Ketua Panitia"
-                />
+            <div className="space-y-3 pt-1">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div className="space-y-1.5">
+                  <Label className="font-bold text-slate-700">Jabatan Penandatangan Kedua</Label>
+                  <Input
+                    value={form.secondarySignerRole}
+                    onChange={(e) => setForm({ ...form, secondarySignerRole: e.target.value })}
+                    placeholder="Sekretaris / Ketua Panitia"
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label className="font-bold text-slate-700">Nama Penandatangan Kedua</Label>
+                  <Input
+                    value={form.secondarySignerName}
+                    onChange={(e) => setForm({ ...form, secondarySignerName: e.target.value })}
+                    placeholder="Nama lengkap"
+                  />
+                </div>
               </div>
-              <div className="space-y-1.5">
-                <Label className="font-bold text-slate-700">Nama Penandatangan Kedua</Label>
-                <Input
-                  value={form.secondarySignerName}
-                  onChange={(e) => setForm({ ...form, secondarySignerName: e.target.value })}
-                  placeholder="Nama lengkap"
-                />
+
+              <div className="space-y-2 p-3.5 rounded-2xl bg-slate-50 border border-slate-200/80">
+                <Label className="text-xs font-bold text-slate-700">
+                  Tanda Tangan Digital Kedua (Format PNG, Opsional)
+                </Label>
+                <div className="flex flex-wrap items-center gap-3">
+                  <label className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-white border border-slate-200 hover:border-[#5A29D6] text-xs font-bold text-slate-700 cursor-pointer shadow-2xs transition-colors">
+                    <Upload className="w-3.5 h-3.5 text-[#5A29D6]" />
+                    <span>{form.secondarySignerSignaturePng ? 'Ganti File PNG' : 'Upload TTD Kedua (.png)'}</span>
+                    <input
+                      type="file"
+                      accept="image/png,.png"
+                      className="hidden"
+                      onChange={async (e) => {
+                        const f = e.target.files?.[0];
+                        e.target.value = '';
+                        if (!f) return;
+                        if (!f.type.includes('png') && !f.name.toLowerCase().endsWith('.png')) {
+                          showAlert('Format Tidak Sesuai', 'Harap pilih file gambar berformat .PNG.', 'warning');
+                          return;
+                        }
+                        try {
+                          const dataUrl = await compressSignaturePng(f);
+                          setForm((prev) => ({ ...prev, secondarySignerSignaturePng: dataUrl }));
+                        } catch (err: any) {
+                          showAlert('Gagal', err?.message || 'Gagal memuat tanda tangan.', 'error');
+                        }
+                      }}
+                    />
+                  </label>
+
+                  {form.secondarySignerSignaturePng && (
+                    <div className="flex items-center gap-2 bg-white px-3 py-1.5 rounded-xl border border-slate-200">
+                      <img
+                        src={form.secondarySignerSignaturePng}
+                        alt="TTD Kedua"
+                        className="h-10 w-auto max-w-[120px] object-contain"
+                      />
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setForm((prev) => ({ ...prev, secondarySignerSignaturePng: undefined }))
+                        }
+                        className="p-1 rounded-lg text-rose-500 hover:bg-rose-50 cursor-pointer"
+                        title="Hapus Tanda Tangan Kedua"
+                      >
+                        <X className="w-4 h-4" />
+                      </button>
+                    </div>
+                  )}
+                </div>
               </div>
             </div>
           )}
