@@ -20,12 +20,26 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
+import java.net.HttpURLConnection
+import java.net.URL
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.TimeZone
 
 object TpqFcmBridge {
     private const val PREFS_NAME = "tpq_fcm_prefs"
     private const val KEY_FCM_TOKEN = "fcm_token"
     private const val KEY_CHAT_HISTORY = "chat_notif_history"
     private const val KEY_PENDING_REPLIES = "pending_chat_replies"
+    private const val KEY_SENDER_ID = "chat_sender_id"
+    private const val KEY_SENDER_NAME = "chat_sender_name"
+    private const val KEY_SENDER_ROLE = "chat_sender_role"
+    private const val KEY_SENDER_CLASS = "chat_sender_class"
+    private const val KEY_RELAY_URL = "chat_relay_url"
+    private const val KEY_RELAY_SECRET = "chat_relay_secret"
+    private const val PROJECT_ID = "tpqnurulkaromahvsj"
+
     const val KEY_TEXT_REPLY = "key_text_reply"
     const val CHAT_NOTIFICATION_ID = 7701
 
@@ -41,6 +55,9 @@ object TpqFcmBridge {
     @JvmStatic
     external fun nativeOnChatReply(replyText: String)
 
+    @JvmStatic
+    external fun nativeOnOpenRoute(route: String)
+
     fun init(context: Context) {
         appContext = context.applicationContext
         try {
@@ -48,6 +65,27 @@ object TpqFcmBridge {
         } catch (_: Throwable) {
         }
         flushPendingRepliesToRust(context.applicationContext)
+    }
+
+    @JvmStatic
+    fun setChatUserContext(
+        senderId: String,
+        senderName: String,
+        senderRole: String,
+        senderClass: String,
+        relayUrl: String,
+        relaySecret: String
+    ) {
+        val ctx = appContext ?: return
+        ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putString(KEY_SENDER_ID, senderId)
+            .putString(KEY_SENDER_NAME, senderName)
+            .putString(KEY_SENDER_ROLE, senderRole)
+            .putString(KEY_SENDER_CLASS, senderClass)
+            .putString(KEY_RELAY_URL, relayUrl)
+            .putString(KEY_RELAY_SECRET, relaySecret)
+            .apply()
     }
 
     fun saveAndForwardToken(context: Context, token: String) {
@@ -62,6 +100,13 @@ object TpqFcmBridge {
     fun forwardTokenToRust(token: String) {
         try {
             nativeOnNewToken(token)
+        } catch (_: Throwable) {
+        }
+    }
+
+    fun notifyOpenRoute(route: String) {
+        try {
+            nativeOnOpenRoute(route)
         } catch (_: Throwable) {
         }
     }
@@ -125,9 +170,6 @@ object TpqFcmBridge {
         showChatNotification(ctx, sender, body)
     }
 
-    /**
-     * WhatsApp-style grouped chat notification (MessagingStyle + Direct Inline Reply)
-     */
     fun showChatNotification(context: Context, senderName: String, messageText: String) {
         appContext = context.applicationContext
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -141,7 +183,6 @@ object TpqFcmBridge {
         }
         arr.put(entry)
 
-        // Keep last 8 messages in the grouped conversation notification
         val trimmed = JSONArray()
         val startIdx = maxOf(0, arr.length() - 8)
         for (i in startIdx until arr.length()) {
@@ -152,11 +193,15 @@ object TpqFcmBridge {
         renderGroupedChatNotification(context, trimmed)
     }
 
-    fun handleInlineChatReply(context: Context, replyText: String) {
+    /**
+     * Immediately sends inline reply directly to Firestore REST API + FCM Relay in background
+     * so it works reliably even when the app is completely closed/backgrounded.
+     */
+    fun handleInlineChatReplyBlocking(context: Context, replyText: String) {
         appContext = context.applicationContext
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
-        // 1. Append own reply into MessagingStyle notification so Android confirms send
+        // 1. Update MessagingStyle notification immediately so Android clears the loading spinner
         val raw = prefs.getString(KEY_CHAT_HISTORY, "[]") ?: "[]"
         val arr = try { JSONArray(raw) } catch (_: Throwable) { JSONArray() }
         arr.put(
@@ -169,14 +214,153 @@ object TpqFcmBridge {
         prefs.edit().putString(KEY_CHAT_HISTORY, arr.toString()).apply()
         renderGroupedChatNotification(context, arr)
 
-        // 2. Queue pending reply & forward to Rust/WebView
-        val pendingRaw = prefs.getString(KEY_PENDING_REPLIES, "[]") ?: "[]"
-        val pendingArr = try { JSONArray(pendingRaw) } catch (_: Throwable) { JSONArray() }
-        pendingArr.put(replyText)
-        prefs.edit().putString(KEY_PENDING_REPLIES, pendingArr.toString()).apply()
+        // 2. Try direct native HTTP write to Firestore REST API
+        val senderId = prefs.getString(KEY_SENDER_ID, "") ?: ""
+        val senderName = prefs.getString(KEY_SENDER_NAME, "") ?: ""
+        val senderRole = prefs.getString(KEY_SENDER_ROLE, "parent") ?: "parent"
+        val senderClass = prefs.getString(KEY_SENDER_CLASS, "") ?: ""
+        val relayUrl = prefs.getString(KEY_RELAY_URL, "") ?: ""
+        val relaySecret = prefs.getString(KEY_RELAY_SECRET, "") ?: ""
 
+        var sentDirectly = false
+        if (senderId.isNotBlank()) {
+            sentDirectly = postMessageToFirestoreRest(
+                senderId = senderId,
+                senderName = senderName.ifBlank { senderId },
+                senderRole = senderRole,
+                senderClass = senderClass,
+                text = replyText
+            )
+            if (sentDirectly && relayUrl.isNotBlank()) {
+                triggerRelayPushForReply(
+                    relayUrl = relayUrl,
+                    relaySecret = relaySecret,
+                    senderId = senderId,
+                    senderName = senderName.ifBlank { senderId },
+                    text = replyText
+                )
+            }
+        }
+
+        // 3. Fallback: if offline or no saved user context yet, queue for WebView
+        if (!sentDirectly) {
+            val pendingRaw = prefs.getString(KEY_PENDING_REPLIES, "[]") ?: "[]"
+            val pendingArr = try { JSONArray(pendingRaw) } catch (_: Throwable) { JSONArray() }
+            pendingArr.put(replyText)
+            prefs.edit().putString(KEY_PENDING_REPLIES, pendingArr.toString()).apply()
+
+            try {
+                nativeOnChatReply(replyText)
+            } catch (_: Throwable) {
+            }
+        }
+    }
+
+    private fun postMessageToFirestoreRest(
+        senderId: String,
+        senderName: String,
+        senderRole: String,
+        senderClass: String,
+        text: String
+    ): Boolean {
+        return try {
+            val nowMs = System.currentTimeMillis()
+            val rand = (10000..99999).random()
+            val docId = "gmsg_${nowMs}_$rand"
+
+            val sdf = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US)
+            sdf.timeZone = TimeZone.getTimeZone("UTC")
+            val createdAtIso = sdf.format(Date(nowMs))
+
+            val fields = JSONObject().apply {
+                put("senderId", JSONObject().put("stringValue", senderId))
+                put("senderName", JSONObject().put("stringValue", senderName))
+                put("senderRole", JSONObject().put("stringValue", senderRole))
+                if (senderClass.isNotBlank()) {
+                    put("senderClass", JSONObject().put("stringValue", senderClass))
+                }
+                put("text", JSONObject().put("stringValue", text))
+                put("createdAt", JSONObject().put("stringValue", createdAtIso))
+            }
+            val bodyJson = JSONObject().put("fields", fields).toString()
+
+            val url = URL("https://firestore.googleapis.com/v1/projects/$PROJECT_ID/databases/(default)/documents/group_messages?documentId=$docId")
+            val conn = (url.openConnection() as HttpURLConnection).apply {
+                requestMethod = "POST"
+                connectTimeout = 10000
+                readTimeout = 10000
+                doOutput = true
+                setRequestProperty("Content-Type", "application/json; charset=UTF-8")
+            }
+            conn.outputStream.use { it.write(bodyJson.toByteArray(Charsets.UTF_8)) }
+            val code = conn.responseCode
+            conn.disconnect()
+            code in 200..299
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    private fun triggerRelayPushForReply(
+        relayUrl: String,
+        relaySecret: String,
+        senderId: String,
+        senderName: String,
+        text: String
+    ) {
         try {
-            nativeOnChatReply(replyText)
+            val tokensUrl = URL("https://firestore.googleapis.com/v1/projects/$PROJECT_ID/databases/(default)/documents/fcmTokens?pageSize=500")
+            val tConn = (tokensUrl.openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"
+                connectTimeout = 8000
+                readTimeout = 8000
+            }
+            if (tConn.responseCode !in 200..299) {
+                tConn.disconnect()
+                return
+            }
+            val respText = tConn.inputStream.bufferedReader().use { it.readText() }
+            tConn.disconnect()
+
+            val docs = JSONObject(respText).optJSONArray("documents") ?: return
+            val targetTokens = JSONArray()
+            val seen = HashSet<String>()
+            for (i in 0 until docs.length()) {
+                val fields = docs.optJSONObject(i)?.optJSONObject("fields") ?: continue
+                val uname = fields.optJSONObject("username")?.optString("stringValue") ?: ""
+                val tok = fields.optJSONObject("token")?.optString("stringValue") ?: ""
+                if (tok.isNotBlank() && uname != senderId && seen.add(tok)) {
+                    targetTokens.put(tok)
+                }
+            }
+            if (targetTokens.length() == 0) return
+
+            val payload = JSONObject().apply {
+                put("tokens", targetTokens)
+                put("title", "Pesan Baru dari $senderName")
+                put("body", text)
+                put(
+                    "data",
+                    JSONObject().apply {
+                        put("category", "Pesan")
+                        put("senderName", senderName)
+                    }
+                )
+            }.toString()
+
+            val rConn = (URL(relayUrl).openConnection() as HttpURLConnection).apply {
+                requestMethod = "POST"
+                connectTimeout = 10000
+                readTimeout = 10000
+                doOutput = true
+                setRequestProperty("Content-Type", "application/json; charset=UTF-8")
+                if (relaySecret.isNotBlank()) {
+                    setRequestProperty("X-TPQ-Secret", relaySecret)
+                }
+            }
+            rConn.outputStream.use { it.write(payload.toByteArray(Charsets.UTF_8)) }
+            rConn.responseCode
+            rConn.disconnect()
         } catch (_: Throwable) {
         }
     }
@@ -218,6 +402,7 @@ object TpqFcmBridge {
 
         val openIntent = Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+            putExtra("open_route", "pesan")
         }
         val openFlags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
@@ -226,7 +411,6 @@ object TpqFcmBridge {
         }
         val openPendingIntent = PendingIntent.getActivity(context, CHAT_NOTIFICATION_ID, openIntent, openFlags)
 
-        // Direct Inline Reply action (RemoteInput requires FLAG_MUTABLE on Android 12+)
         val remoteInput = RemoteInput.Builder(KEY_TEXT_REPLY)
             .setLabel("Balas pesan grup...")
             .build()

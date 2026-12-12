@@ -279,6 +279,29 @@ export default {
         });
       }
 
+      // Server-side Cloudinary upload signature (keeps CLOUDINARY_API_SECRET off client bundle)
+      if (url.pathname === '/cloudinary-sign') {
+        if (!env.CLOUDINARY_API_SECRET) {
+          return new Response(JSON.stringify({ error: 'Cloudinary secret not configured' }), {
+            status: 500,
+            headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+          });
+        }
+        const timestamp = Math.round(Date.now() / 1000);
+        const toSign = `timestamp=${timestamp}${env.CLOUDINARY_API_SECRET}`;
+        const digest = await crypto.subtle.digest(
+          'SHA-1',
+          new TextEncoder().encode(toSign)
+        );
+        const signature = Array.from(new Uint8Array(digest))
+          .map((b) => b.toString(16).padStart(2, '0'))
+          .join('');
+        return new Response(JSON.stringify({ timestamp, signature }), {
+          status: 200,
+          headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+        });
+      }
+
       const payload = await request.json();
       const rawTokens = Array.isArray(payload.tokens)
         ? payload.tokens

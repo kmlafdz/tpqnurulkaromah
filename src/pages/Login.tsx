@@ -2,8 +2,9 @@ import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { User, Lock, Eye, EyeOff, ArrowRight, Shield, ArrowLeft } from 'lucide-react';
 import { useAuthStore } from '@/store/authStore';
-import { db } from '@/lib/firebase';
-import { collection, query, where, getDocs, setDoc, doc } from 'firebase/firestore';
+import { auth } from '@/lib/firebase';
+import { onAuthStateChanged } from 'firebase/auth';
+import { signInWithVirtualAuth } from '@/lib/authHelper';
 import { useAlertConfirm } from '@/components/AlertConfirm';
 import { motion, AnimatePresence } from 'framer-motion';
 import { isNativeApp } from '@/lib/platform';
@@ -27,12 +28,27 @@ export default function Login() {
   const [loading, setLoading] = useState(false);
   const [isTransitioning, setIsTransitioning] = useState(false);
   const navigate = useNavigate();
-  const { setUserData, userData, isHydrated } = useAuthStore();
+  const { setUserData, userData, isHydrated, logout } = useAuthStore();
+  const [authChecked, setAuthChecked] = useState(false);
+  const [hasFirebaseUser, setHasFirebaseUser] = useState(false);
 
-  // Auto-redirect if already logged in
   useEffect(() => {
-    if (!isHydrated) return;
-    if (userData) {
+    const unsub = onAuthStateChanged(auth, (fbUser) => {
+      setHasFirebaseUser(!!fbUser);
+      setAuthChecked(true);
+    });
+    return () => unsub();
+  }, []);
+
+  // Auto-redirect if already logged in with a valid Firebase Auth session
+  useEffect(() => {
+    if (!isHydrated || !authChecked) return;
+    if (userData && !hasFirebaseUser) {
+      // Clear legacy localStorage-only session so user obtains a Firebase Auth token
+      logout();
+      return;
+    }
+    if (userData && hasFirebaseUser) {
       if (userData.role === 'admin') {
         navigate('/admin', { replace: true });
       } else if (userData.role === 'teacher') {
@@ -41,58 +57,33 @@ export default function Login() {
         navigate('/orang-tua', { replace: true });
       }
     }
-  }, [userData, navigate, isHydrated]);
+  }, [userData, navigate, isHydrated, authChecked, hasFirebaseUser, logout]);
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     setLoading(true);
 
     try {
-      const searchUsername = username.trim().toLowerCase() === 'kemaldev' ? 'kemaldev' : username.trim().toUpperCase();
-      const usersRef = collection(db, 'users');
-      const q = query(usersRef, where('username', '==', searchUsername), where('password', '==', password));
-      const querySnapshot = await getDocs(q);
+      const result = await signInWithVirtualAuth(username, password);
 
-      if (!querySnapshot.empty) {
-        const userDoc = querySnapshot.docs[0];
-        const data = userDoc.data();
-        
-        if (!data.isActive) {
-          await showAlert('Peringatan', 'Akun Anda dinonaktifkan.', 'warning');
-          return;
-        }
+      if (result.status === 'inactive') {
+        await showAlert('Peringatan', 'Akun Anda dinonaktifkan.', 'warning');
+        return;
+      }
 
+      if (result.status === 'bootstrap_admin') {
+        await showAlert('Info', 'Menginisialisasi Akun Admin Default...', 'info');
+      }
+
+      if (result.status === 'ok' || result.status === 'bootstrap_admin') {
         setIsTransitioning(true);
         setTimeout(() => {
-          setUserData({ 
-            uid: userDoc.id, 
-            username: data.username, 
-            role: data.role as 'admin' | 'teacher' | 'parent', 
-            isActive: data.isActive, 
-            isFirstLogin: data.isFirstLogin 
-          });
+          setUserData(result.user);
         }, 1000);
-
-      } else {
-        // --- BOOTSTRAP ADMIN (Only works if users collection is empty) ---
-        const allUsersSnap = await getDocs(usersRef);
-        if (allUsersSnap.empty && searchUsername === 'kemaldev' && password === '1234') {
-          await showAlert('Info', 'Menginisialisasi Akun Admin Default...', 'info');
-          await setDoc(doc(usersRef, 'admin_1'), {
-            username: 'kemaldev',
-            password: '1234',
-            role: 'admin',
-            isActive: true
-          });
-          setIsTransitioning(true);
-          setTimeout(() => {
-            setUserData({ uid: 'admin_1', username: 'kemaldev', role: 'admin', isActive: true });
-          }, 1000);
-          return;
-        }
-        
-        await showAlert('Kesalahan', 'Username atau Password salah!', 'error');
+        return;
       }
+
+      await showAlert('Kesalahan', 'Username atau Password salah!', 'error');
     } catch (error) {
       console.error('Login error', error);
       await showAlert('Kesalahan', 'Login gagal. Periksa koneksi internet Anda.', 'error');

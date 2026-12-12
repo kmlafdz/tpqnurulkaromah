@@ -11,6 +11,14 @@ class TpqReplyReceiver : BroadcastReceiver() {
         val replyText = remoteInput.getCharSequence(TpqFcmBridge.KEY_TEXT_REPLY)?.toString()?.trim()
         if (replyText.isNullOrEmpty()) return
 
-        TpqFcmBridge.handleInlineChatReply(context.applicationContext, replyText)
+        val appCtx = context.applicationContext
+        val pendingResult = goAsync()
+        Thread {
+            try {
+                TpqFcmBridge.handleInlineChatReplyBlocking(appCtx, replyText)
+            } finally {
+                pendingResult.finish()
+            }
+        }.start()
     }
 }

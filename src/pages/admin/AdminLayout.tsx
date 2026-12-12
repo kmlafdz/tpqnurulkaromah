@@ -29,6 +29,7 @@ import { db } from '@/lib/firebase';
 import { collection, onSnapshot } from 'firebase/firestore';
 import { useAlertConfirm } from '@/components/AlertConfirm';
 import { autoCloseExpiredSessions } from '@/lib/sessionHelper';
+import { useRequireFirebaseAuth } from '@/lib/authHelper';
 
 export default function AdminLayout() {
   const { userData, logout, isHydrated } = useAuthStore();
@@ -57,6 +58,13 @@ export default function AdminLayout() {
     });
     return () => unsub();
   }, [userData?.username, isHydrated, location.pathname]);
+
+  const handleInvalidAuthSession = React.useCallback(() => {
+    logout();
+    navigate('/login', { replace: true });
+  }, [logout, navigate]);
+
+  useRequireFirebaseAuth(isHydrated, userData, handleInvalidAuthSession);
 
   React.useEffect(() => {
     if (!isHydrated) return;

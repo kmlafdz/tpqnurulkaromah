@@ -4,6 +4,7 @@ use tauri::{AppHandle, Emitter};
 static APP_HANDLE: OnceLock<AppHandle> = OnceLock::new();
 static LATEST_FCM_TOKEN: OnceLock<Mutex<Option<String>>> = OnceLock::new();
 static PENDING_CHAT_REPLIES: OnceLock<Mutex<Vec<String>>> = OnceLock::new();
+static PENDING_OPEN_ROUTE: OnceLock<Mutex<Option<String>>> = OnceLock::new();
 
 #[cfg(target_os = "android")]
 static ANDROID_JVM: OnceLock<jni::JavaVM> = OnceLock::new();
@@ -26,6 +27,59 @@ fn take_pending_chat_replies() -> Vec<String> {
     return items;
   }
   Vec::new()
+}
+
+#[tauri::command]
+fn take_pending_open_route() -> Option<String> {
+  let lock = PENDING_OPEN_ROUTE.get_or_init(|| Mutex::new(None));
+  if let Ok(mut guard) = lock.lock() {
+    return guard.take();
+  }
+  None
+}
+
+#[tauri::command]
+fn set_chat_user_context(
+  sender_id: String,
+  sender_name: String,
+  sender_role: String,
+  sender_class: String,
+  relay_url: String,
+  relay_secret: String,
+) {
+  #[cfg(target_os = "android")]
+  {
+    if let Some(jvm) = ANDROID_JVM.get() {
+      if let Ok(mut env) = jvm.attach_current_thread() {
+        if let (Ok(j_id), Ok(j_name), Ok(j_role), Ok(j_class), Ok(j_url), Ok(j_sec)) = (
+          env.new_string(&sender_id),
+          env.new_string(&sender_name),
+          env.new_string(&sender_role),
+          env.new_string(&sender_class),
+          env.new_string(&relay_url),
+          env.new_string(&relay_secret),
+        ) {
+          let _ = env.call_static_method(
+            "com/tpq/nurulkaromah/TpqFcmBridge",
+            "setChatUserContext",
+            "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V",
+            &[
+              jni::objects::JValue::Object(&j_id),
+              jni::objects::JValue::Object(&j_name),
+              jni::objects::JValue::Object(&j_role),
+              jni::objects::JValue::Object(&j_class),
+              jni::objects::JValue::Object(&j_url),
+              jni::objects::JValue::Object(&j_sec),
+            ],
+          );
+        }
+      }
+    }
+  }
+  #[cfg(not(target_os = "android"))]
+  {
+    let _ = (sender_id, sender_name, sender_role, sender_class, relay_url, relay_secret);
+  }
 }
 
 #[tauri::command]
@@ -182,12 +236,37 @@ pub extern "system" fn Java_com_tpq_nurulkaromah_TpqFcmBridge_nativeOnChatReply(
   }
 }
 
+#[cfg(target_os = "android")]
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_tpq_nurulkaromah_TpqFcmBridge_nativeOnOpenRoute(
+  mut env: jni::JNIEnv,
+  _class: jni::objects::JClass,
+  route: jni::objects::JString,
+) {
+  if let Ok(vm) = env.get_java_vm() {
+    let _ = ANDROID_JVM.set(vm);
+  }
+  if let Ok(route_jstr) = env.get_string(&route) {
+    let route_str: String = route_jstr.into();
+    if let Some(app) = APP_HANDLE.get() {
+      let _ = app.emit("fcm-open-route", route_str);
+    } else {
+      let lock = PENDING_OPEN_ROUTE.get_or_init(|| Mutex::new(None));
+      if let Ok(mut guard) = lock.lock() {
+        *guard = Some(route_str);
+      }
+    }
+  }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
   tauri::Builder::default()
     .invoke_handler(tauri::generate_handler![
       get_fcm_token,
       take_pending_chat_replies,
+      take_pending_open_route,
+      set_chat_user_context,
       show_local_notification,
       show_chat_notification,
       clear_chat_notifications,

@@ -163,13 +163,23 @@ async function sendInlineReplyToGroup(
 export function useFcmSync() {
   const userData = useAuthStore((s) => s.userData);
 
-  // 1. Sync FCM device token + handle WhatsApp-style inline replies from notification shade
+  // 1. Sync FCM device token, native reply user context, inline replies & notification route open
   useEffect(() => {
     if (!isNativeApp()) return;
 
     let unlistenToken: (() => void) | undefined;
     let unlistenReply: (() => void) | undefined;
+    let unlistenRoute: (() => void) | undefined;
     let cancelled = false;
+
+    const dispatchOpenRoute = (route: string) => {
+      if (!route || !userData?.role) return;
+      const prefix =
+        userData.role === 'admin' ? '/admin' : userData.role === 'teacher' ? '/guru' : '/orang-tua';
+      if (route === 'pesan') {
+        window.dispatchEvent(new CustomEvent('tpq-navigate', { detail: `${prefix}/pesan` }));
+      }
+    };
 
     (async () => {
       try {
@@ -177,6 +187,47 @@ export function useFcmSync() {
           import('@tauri-apps/api/core'),
           import('@tauri-apps/api/event'),
         ]);
+
+        // Save sender identity into Android SharedPreferences so native inline reply works even when app is killed
+        if (userData?.username && userData?.role) {
+          let senderName = userData.username;
+          let senderClass = '';
+          try {
+            if (userData.role === 'admin') {
+              senderName = 'Admin TPQ';
+            } else if (userData.role === 'teacher') {
+              const snap = await getDoc(doc(db, 'teachers', userData.username));
+              if (snap.exists()) {
+                senderName = snap.data()?.name || senderName;
+                senderClass = snap.data()?.className || '';
+              }
+            } else {
+              const snap = await getDoc(doc(db, 'students', userData.username));
+              if (snap.exists()) {
+                const d = snap.data();
+                senderName =
+                  d?.parentName ||
+                  d?.fatherName ||
+                  d?.motherName ||
+                  `Wali ${d?.name || userData.username}`;
+                senderClass = d?.className || '';
+              }
+            }
+          } catch {
+            // fallback
+          }
+
+          if (!cancelled) {
+            await invoke('set_chat_user_context', {
+              senderId: userData.username,
+              senderName,
+              senderRole: userData.role,
+              senderClass,
+              relayUrl: (import.meta.env.VITE_FCM_RELAY_URL || '').trim(),
+              relaySecret: (import.meta.env.VITE_FCM_RELAY_SECRET || '').trim(),
+            });
+          }
+        }
 
         const currentToken = await invoke<string | null>('get_fcm_token');
         if (!cancelled && currentToken) {
@@ -189,7 +240,7 @@ export function useFcmSync() {
           }
         });
 
-        // Process any queued inline replies submitted while WebView was asleep
+        // Process any queued inline replies submitted while offline
         if (userData?.username && userData?.role) {
           const pending = await invoke<string[]>('take_pending_chat_replies');
           for (const replyText of pending || []) {
@@ -205,12 +256,26 @@ export function useFcmSync() {
           }
         });
 
+        // Handle notification tap navigation cleanly
+        const pendingRoute = await invoke<string | null>('take_pending_open_route');
+        if (!cancelled && pendingRoute) {
+          dispatchOpenRoute(pendingRoute);
+        }
+
+        const offRoute = await listen<string>('fcm-open-route', (event) => {
+          if (!cancelled && event.payload) {
+            dispatchOpenRoute(event.payload);
+          }
+        });
+
         if (cancelled) {
           offToken();
           offReply();
+          offRoute();
         } else {
           unlistenToken = offToken;
           unlistenReply = offReply;
+          unlistenRoute = offRoute;
         }
       } catch (err) {
         console.error('[FCM] Bridge sync error:', err);
@@ -221,6 +286,7 @@ export function useFcmSync() {
       cancelled = true;
       if (unlistenToken) unlistenToken();
       if (unlistenReply) unlistenReply();
+      if (unlistenRoute) unlistenRoute();
     };
   }, [userData?.uid, userData?.username, userData?.role]);
 

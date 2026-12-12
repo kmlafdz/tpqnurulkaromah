@@ -27,6 +27,7 @@ import {
 
 import { useAlertConfirm } from '@/components/AlertConfirm';
 import { autoCloseExpiredSessions } from '@/lib/sessionHelper';
+import { useRequireFirebaseAuth } from '@/lib/authHelper';
 
 export default function ParentLayout() {
   const { userData, logout, isHydrated } = useAuthStore();
@@ -211,6 +212,13 @@ export default function ParentLayout() {
       autoCloseExpiredSessions();
     }
   }, [isHydrated, userData]);
+
+  const handleInvalidAuthSession = React.useCallback(() => {
+    logout();
+    navigate('/login', { replace: true });
+  }, [logout, navigate]);
+
+  useRequireFirebaseAuth(isHydrated, userData, handleInvalidAuthSession);
 
   // Handle redirect if profile is incomplete
   React.useEffect(() => {

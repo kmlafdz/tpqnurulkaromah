@@ -11,6 +11,7 @@ import { db } from '@/lib/firebase';
 import { collection, onSnapshot, doc, setDoc, deleteDoc, updateDoc, runTransaction, addDoc } from 'firebase/firestore';
 import { useAlertConfirm } from '@/components/AlertConfirm';
 import { useAuthStore } from '@/store/authStore';
+import { uploadFileToCloudinary } from '@/lib/cloudinaryUpload';
 
 interface Student {
   id: string; // Document ID (NIS)
@@ -67,54 +68,7 @@ export default function SantriManagement() {
   const [tempImageSrc, setTempImageSrc] = useState<string | null>(null);
   const [showCropper, setShowCropper] = useState(false);
 
-  // SHA-1 for Cloudinary signed upload fallback
-  const sha1 = (str: string): string => {
-    const buffer = new TextEncoder().encode(str);
-    const words: number[] = [];
-    const len = buffer.length;
-    for (let i = 0; i < len; i++) words[i >> 2] |= buffer[i] << (24 - (i % 4) * 8);
-    const bits = len * 8;
-    words[bits >> 5] |= 0x80 << (24 - (bits % 32));
-    words[(((bits + 64) >> 9) << 4) + 15] = bits;
-    const w = new Array(80);
-    let a = 1732584193, b = -271733879, c = -1732584194, d = 271733878, e = -1009589776;
-    const safeAdd = (x: number, y: number) => { const lsw = (x & 0xFFFF) + (y & 0xFFFF); return ((x >> 16) + (y >> 16) + (lsw >> 16)) << 16 | (lsw & 0xFFFF); };
-    const rol = (num: number, cnt: number) => (num << cnt) | (num >>> (32 - cnt));
-    const ft = (t: number, b: number, c: number, d: number) => t < 20 ? (b & c) | (~b & d) : t < 40 ? b ^ c ^ d : t < 60 ? (b & c) | (b & d) | (c & d) : b ^ c ^ d;
-    const kt = (t: number) => t < 20 ? 1518500249 : t < 40 ? 1859775393 : t < 60 ? -1894007588 : -899497514;
-    for (let i = 0; i < words.length; i += 16) {
-      const [oa, ob, oc, od, oe] = [a, b, c, d, e];
-      for (let j = 0; j < 80; j++) {
-        if (j < 16) w[j] = words[i + j] || 0; else w[j] = rol(w[j-3]^w[j-8]^w[j-14]^w[j-16],1);
-        const t = safeAdd(safeAdd(rol(a,5),ft(j,b,c,d)),safeAdd(safeAdd(e,w[j]),kt(j)));
-        e=d; d=c; c=rol(b,30); b=a; a=t;
-      }
-      a=safeAdd(a,oa); b=safeAdd(b,ob); c=safeAdd(c,oc); d=safeAdd(d,od); e=safeAdd(e,oe);
-    }
-    return [a,b,c,d,e].map(h=>(h>>>0).toString(16).padStart(8,'0')).join('');
-  };
-
-  const uploadToCloudinary = async (file: File): Promise<string> => {
-    const cloudName = import.meta.env.VITE_CLOUDINARY_CLOUD_NAME;
-    const apiKey = import.meta.env.VITE_CLOUDINARY_API_KEY;
-    const apiSecret = import.meta.env.VITE_CLOUDINARY_API_SECRET;
-    if (!cloudName) throw new Error('Cloudinary Cloud Name is not configured');
-    if (apiKey && apiSecret) {
-      try {
-        const timestamp = Math.round(Date.now() / 1000);
-        const stringToSign = `timestamp=${timestamp}${apiSecret}`;
-        let signature = '';
-        try { if (window.crypto?.subtle) { const h = await crypto.subtle.digest('SHA-1', new TextEncoder().encode(stringToSign)); signature = Array.from(new Uint8Array(h)).map(b=>b.toString(16).padStart(2,'0')).join(''); } else signature = sha1(stringToSign); } catch { signature = sha1(stringToSign); }
-        const fd = new FormData(); fd.append('file', file); fd.append('api_key', apiKey); fd.append('timestamp', timestamp.toString()); fd.append('signature', signature);
-        const res = await fetch(`https://api.cloudinary.com/v1_1/${cloudName}/image/upload`, { method: 'POST', body: fd });
-        if (res.ok) return (await res.json()).secure_url;
-      } catch { /* fall through */ }
-    }
-    const fd = new FormData(); fd.append('file', file); fd.append('upload_preset', 'ml_default');
-    const res = await fetch(`https://api.cloudinary.com/v1_1/${cloudName}/image/upload`, { method: 'POST', body: fd });
-    if (!res.ok) throw new Error(`Cloudinary upload failed: ${await res.text()}`);
-    return (await res.json()).secure_url;
-  };
+  const uploadToCloudinary = (file: File): Promise<string> => uploadFileToCloudinary(file, 'image');
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];

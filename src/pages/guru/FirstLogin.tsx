@@ -9,6 +9,7 @@ import { useAuthStore } from '@/store/authStore';
 import { UploadCloud, LogOut } from 'lucide-react';
 import ImageCropper from '@/components/ImageCropper';
 import { useAlertConfirm } from '@/components/AlertConfirm';
+import { uploadFileToCloudinary } from '@/lib/cloudinaryUpload';
 
 import { db } from '@/lib/firebase';
 import { doc, setDoc } from 'firebase/firestore';
@@ -41,43 +42,7 @@ export default function FirstLogin() {
   const [tempImageSrc, setTempImageSrc] = useState<string | null>(null);
   const [showCropper, setShowCropper] = useState(false);
 
-  const uploadToCloudinary = async (file: File): Promise<string> => {
-    const cloudName = import.meta.env.VITE_CLOUDINARY_CLOUD_NAME;
-    const apiKey = import.meta.env.VITE_CLOUDINARY_API_KEY;
-    const apiSecret = import.meta.env.VITE_CLOUDINARY_API_SECRET;
-
-    if (!cloudName || !apiKey || !apiSecret) {
-      throw new Error('Cloudinary credentials are not fully configured in .env');
-    }
-
-    const timestamp = Math.round(new Date().getTime() / 1000);
-    const stringToSign = `timestamp=${timestamp}${apiSecret}`;
-    
-    // SHA-1 signature using browser web crypto API (Cloudinary signed upload requires SHA-1)
-    const msgBuffer = new TextEncoder().encode(stringToSign);
-    const hashBuffer = await crypto.subtle.digest('SHA-1', msgBuffer);
-    const hashArray = Array.from(new Uint8Array(hashBuffer));
-    const signature = hashArray.map(b => b.toString(16).padStart(2, '0')).join('');
-
-    const bodyData = new FormData();
-    bodyData.append('file', file);
-    bodyData.append('api_key', apiKey);
-    bodyData.append('timestamp', timestamp.toString());
-    bodyData.append('signature', signature);
-
-    const res = await fetch(`https://api.cloudinary.com/v1_1/${cloudName}/image/upload`, {
-      method: 'POST',
-      body: bodyData,
-    });
-
-    if (!res.ok) {
-      const errText = await res.text();
-      throw new Error(`Cloudinary upload failed: ${errText}`);
-    }
-
-    const data = await res.json();
-    return data.secure_url;
-  };
+  const uploadToCloudinary = (file: File): Promise<string> => uploadFileToCloudinary(file, 'image');
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     if (e.target.files?.[0]) {

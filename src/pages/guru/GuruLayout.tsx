@@ -26,6 +26,7 @@ import { collection, doc, onSnapshot } from 'firebase/firestore';
 import { useAlertConfirm } from '@/components/AlertConfirm';
 import { autoCloseExpiredSessions } from '@/lib/sessionHelper';
 import { findRunningExamPeriod, type ExamPeriod } from '@/lib/examTypes';
+import { useRequireFirebaseAuth } from '@/lib/authHelper';
 
 export default function GuruLayout() {
   const { userData, logout, isHydrated } = useAuthStore();
@@ -36,6 +37,13 @@ export default function GuruLayout() {
   const [teacherProfile, setTeacherProfile] = React.useState<{ name: string; photoUrl?: string } | null>(null);
   const [isExamPeriodActive, setIsExamPeriodActive] = React.useState<boolean>(false);
   const [unreadMessages, setUnreadMessages] = React.useState<number>(0);
+
+  const handleInvalidAuthSession = React.useCallback(() => {
+    logout();
+    navigate('/login', { replace: true });
+  }, [logout, navigate]);
+
+  useRequireFirebaseAuth(isHydrated, userData, handleInvalidAuthSession);
 
   React.useEffect(() => {
     if (!isHydrated) return;

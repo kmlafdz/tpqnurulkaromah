@@ -1,5 +1,7 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
+import { signOut } from 'firebase/auth';
+import { auth } from '@/lib/firebase';
 
 export type UserRole = 'admin' | 'teacher' | 'parent';
 
@@ -34,7 +36,10 @@ export const useAuthStore = create<AuthState>()(
       setUserData: (userData) => set({ userData }),
       setLoading: (isLoading) => set({ isLoading }),
       setHydrated: (isHydrated) => set({ isHydrated }),
-      logout: () => set({ user: null, userData: null }),
+      logout: () => {
+        signOut(auth).catch(() => {});
+        set({ user: null, userData: null });
+      },
     }),
     {
       name: 'tpq-auth-storage',

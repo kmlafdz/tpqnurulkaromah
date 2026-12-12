@@ -5,6 +5,7 @@ import android.app.DownloadManager
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
 import android.net.Uri
@@ -45,11 +46,7 @@ class MainActivity : TauriActivity() {
 
     val contentView = findViewById<View>(android.R.id.content)
     ViewCompat.setOnApplyWindowInsetsListener(contentView) { view, windowInsets ->
-      val bars = windowInsets.getInsets(
-        WindowInsetsCompat.Type.statusBars() or
-          WindowInsetsCompat.Type.navigationBars() or
-          WindowInsetsCompat.Type.ime()
-      )
+      val navBars = windowInsets.getInsets(WindowInsetsCompat.Type.navigationBars())
       val statusTop = windowInsets.getInsets(WindowInsetsCompat.Type.statusBars()).top
       val cutoutTop = windowInsets.getInsets(WindowInsetsCompat.Type.displayCutout()).top
       val maxTopPx = maxOf(statusTop, cutoutTop)
@@ -59,19 +56,43 @@ class MainActivity : TauriActivity() {
       }
       injectSafeTopCss()
 
-      view.setPadding(bars.left, 0, bars.right, bars.bottom)
-      WindowInsetsCompat.CONSUMED
+      // Only pad navigationBars (NOT ime) and DO NOT consume insets so WebView layout never glitches
+      // when returning from notification shade / inline reply keyboard.
+      view.setPadding(navBars.left, 0, navBars.right, navBars.bottom)
+      windowInsets
     }
 
     TpqFcmBridge.init(applicationContext)
     ensureNotificationChannel()
     requestAppPermissionsIfNeeded()
     syncFcmTokenToBridge()
+    handleLaunchIntent(intent)
+  }
+
+  override fun onNewIntent(intent: Intent) {
+    super.onNewIntent(intent)
+    setIntent(intent)
+    handleLaunchIntent(intent)
+    findViewById<View>(android.R.id.content)?.let { ViewCompat.requestApplyInsets(it) }
+    injectSafeTopCss()
   }
 
   override fun onResume() {
     super.onResume()
     TpqFcmBridge.flushPendingRepliesToRust(applicationContext)
+    findViewById<View>(android.R.id.content)?.let { ViewCompat.requestApplyInsets(it) }
+    injectSafeTopCss()
+  }
+
+  private fun handleLaunchIntent(intent: Intent?) {
+    val route = intent?.getStringExtra("open_route")
+    if (!route.isNullOrBlank()) {
+      if (route == "pesan") {
+        TpqFcmBridge.clearChatNotifications()
+      }
+      TpqFcmBridge.notifyOpenRoute(route)
+      intent.removeExtra("open_route")
+    }
   }
 
   private fun injectSafeTopCss() {
@@ -79,8 +100,8 @@ class MainActivity : TauriActivity() {
     val topPx = lastSafeTopDp
     val js = "document.documentElement.classList.add('native-app');document.documentElement.style.setProperty('--safe-top', '${topPx}px');"
     wv.post { wv.evaluateJavascript(js, null) }
-    wv.postDelayed({ wv.evaluateJavascript(js, null) }, 500)
-    wv.postDelayed({ wv.evaluateJavascript(js, null) }, 1500)
+    wv.postDelayed({ wv.evaluateJavascript(js, null) }, 400)
+    wv.postDelayed({ wv.evaluateJavascript(js, null) }, 1200)
   }
 
   override fun onWebViewCreate(webView: WebView) {
@@ -108,7 +129,7 @@ class MainActivity : TauriActivity() {
           val dm = getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
           dm.enqueue(request)
           Toast.makeText(this, "Mengunduh $fileName...", Toast.LENGTH_SHORT).show()
-        } catch (e: Throwable) {
+        } catch (_: Throwable) {
           Toast.makeText(this, "Gagal mengunduh file", Toast.LENGTH_SHORT).show()
         }
       }
