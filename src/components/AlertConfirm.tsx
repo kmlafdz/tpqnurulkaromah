@@ -1,4 +1,5 @@
 import React, { createContext, useContext, useState, useRef } from 'react';
+import { AnimatePresence, motion } from 'framer-motion';
 import { AlertCircle, CheckCircle, Info, HelpCircle } from '@/components/VadivamIcons';
 
 interface AlertConfirmContextType {
@@ -125,51 +126,66 @@ export function AlertConfirmProvider({ children }: { children: React.ReactNode }
   return (
     <AlertConfirmContext.Provider value={{ showAlert, showConfirm }}>
       {children}
-      {isOpen && (
-        <div className="fixed inset-0 z-[9999] flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm transition-all duration-300">
-          <div className="bg-white rounded-3xl shadow-2xl border border-purple-100 max-w-sm w-full p-6 flex flex-col items-center">
-            {getIcon()}
-            <h3 className="text-xl font-extrabold text-[#2E0B85] text-center mb-2 leading-tight">
-              {title}
-            </h3>
-            <p className="text-sm text-slate-600 text-center mb-6 whitespace-pre-line leading-relaxed">
-              {message}
-            </p>
-            <div className="w-full flex gap-3">
-              {modalType === 'confirm' ? (
-                <>
-                  <button
-                    type="button"
-                    onClick={handleCancel}
-                    className="flex-1 py-3 px-4 border border-gray-200 hover:bg-slate-50 text-gray-700 font-bold rounded-xl transition-all duration-200 active:scale-[0.98] text-sm cursor-pointer"
-                  >
-                    {cancelText}
-                  </button>
+      <AnimatePresence>
+        {isOpen && (
+          <motion.div
+            key="alert-confirm-backdrop"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.2, ease: 'easeOut' }}
+            className="ios-motion-managed fixed inset-0 z-[9999] flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm"
+          >
+            <motion.div
+              initial={{ opacity: 0, scale: 0.88, y: 24 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.92, y: 16 }}
+              transition={{ type: 'spring', stiffness: 420, damping: 32, mass: 0.8 }}
+              className="bg-white rounded-3xl shadow-2xl border border-purple-100 max-w-sm w-full p-6 flex flex-col items-center will-change-transform"
+            >
+              {getIcon()}
+              <h3 className="text-xl font-extrabold text-[#2E0B85] text-center mb-2 leading-tight">
+                {title}
+              </h3>
+              <p className="text-sm text-slate-600 text-center mb-6 whitespace-pre-line leading-relaxed">
+                {message}
+              </p>
+              <div className="w-full flex gap-3">
+                {modalType === 'confirm' ? (
+                  <>
+                    <button
+                      type="button"
+                      onClick={handleCancel}
+                      className="flex-1 py-3 px-4 border border-gray-200 hover:bg-slate-50 text-gray-700 font-bold rounded-xl transition-all duration-200 active:scale-[0.98] text-sm cursor-pointer"
+                    >
+                      {cancelText}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleConfirm}
+                      className={`flex-1 py-3 px-4 text-white font-bold rounded-xl transition-all duration-200 active:scale-[0.98] text-sm shadow-md cursor-pointer ${
+                        isDestructive
+                          ? 'bg-red-600 hover:bg-red-700 shadow-red-100'
+                          : 'bg-[#5A29D6] hover:bg-[#4C1D95] shadow-purple-100'
+                      }`}
+                    >
+                      {confirmText}
+                    </button>
+                  </>
+                ) : (
                   <button
                     type="button"
                     onClick={handleConfirm}
-                    className={`flex-1 py-3 px-4 text-white font-bold rounded-xl transition-all duration-200 active:scale-[0.98] text-sm shadow-md cursor-pointer ${
-                      isDestructive
-                        ? 'bg-red-600 hover:bg-red-700 shadow-red-100'
-                        : 'bg-[#5A29D6] hover:bg-[#4C1D95] shadow-purple-100'
-                    }`}
+                    className="w-full py-3 px-4 bg-[#5A29D6] hover:bg-[#4C1D95] text-white font-bold rounded-xl transition-all duration-200 active:scale-[0.98] text-sm shadow-md shadow-purple-100 cursor-pointer"
                   >
-                    {confirmText}
+                    OK
                   </button>
-                </>
-              ) : (
-                <button
-                  type="button"
-                  onClick={handleConfirm}
-                  className="w-full py-3 px-4 bg-[#5A29D6] hover:bg-[#4C1D95] text-white font-bold rounded-xl transition-all duration-200 active:scale-[0.98] text-sm shadow-md shadow-purple-100 cursor-pointer"
-                >
-                  OK
-                </button>
-              )}
-            </div>
-          </div>
-        </div>
-      )}
+                )}
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </AlertConfirmContext.Provider>
   );
 }
