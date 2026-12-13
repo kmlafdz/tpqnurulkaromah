@@ -29,7 +29,8 @@ import { db } from '@/lib/firebase';
 import { collection, onSnapshot } from 'firebase/firestore';
 import { useAlertConfirm } from '@/components/AlertConfirm';
 import { autoCloseExpiredSessions } from '@/lib/sessionHelper';
-import { useRequireFirebaseAuth } from '@/lib/authHelper';
+import { useRequireFirebaseAuth, getHomePathForRole } from '@/lib/authHelper';
+import AccountSwitcher from '@/components/AccountSwitcher';
 
 export default function AdminLayout() {
   const { userData, logout, isHydrated } = useAuthStore();
@@ -104,8 +105,12 @@ export default function AdminLayout() {
       { confirmText: 'Keluar', isDestructive: true }
     );
     if (ok) {
-      logout();
-      navigate(isNativeApp() ? '/login' : '/', { replace: true });
+      const nextActive = logout();
+      if (nextActive) {
+        navigate(getHomePathForRole(nextActive.role), { replace: true });
+      } else {
+        navigate(isNativeApp() ? '/login' : '/', { replace: true });
+      }
     }
   };
 
@@ -225,6 +230,9 @@ export default function AdminLayout() {
               <p className="font-bold text-sm text-white truncate">{userData?.username || 'Kemal (Admin)'}</p>
               <p className="text-[10px] text-emerald-400 font-semibold tracking-wider uppercase">Administrator</p>
             </div>
+          </div>
+          <div className="mb-3">
+            <AccountSwitcher variant="sidebar" />
           </div>
           <button 
             className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-red-300 hover:text-red-100 hover:bg-red-500/10 transition-colors font-semibold text-sm cursor-pointer"

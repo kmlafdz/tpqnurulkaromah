@@ -1,4 +1,4 @@
-import { collection, getDocs, query, where } from 'firebase/firestore';
+import { collection, getDocs } from 'firebase/firestore';
 import { db } from '@/lib/firebase';
 
 export interface SendPushOptions {
@@ -12,9 +12,34 @@ export interface SendPushOptions {
   excludeUsername?: string;
 }
 
+function getDeviceUsernames(data: Record<string, any>): string[] {
+  const list: string[] = [];
+  if (typeof data.username === 'string' && data.username) list.push(data.username);
+  if (Array.isArray(data.linkedUsernames)) {
+    for (const u of data.linkedUsernames) {
+      if (typeof u === 'string' && u) list.push(u);
+    }
+  }
+  return list;
+}
+
+function getDeviceRoles(data: Record<string, any>): string[] {
+  const list: string[] = [];
+  if (typeof data.role === 'string' && data.role) list.push(data.role);
+  if (Array.isArray(data.linkedRoles)) {
+    for (const r of data.linkedRoles) {
+      if (typeof r === 'string' && r) list.push(r);
+    }
+  }
+  return list;
+}
+
 /**
  * Sends FCM HTTP v1 push notifications through the free relay endpoint
  * (Cloudflare Worker or Google Apps Script configured via VITE_FCM_RELAY_URL).
+ * Supports multi-account devices (up to 3 linked accounts per device):
+ *  - Personal notifications (targetUsername) reach the device even if the target is a sub-account.
+ *  - Broadcast/group notifications are deduplicated per device token to prevent spam.
  * Always non-blocking — errors are logged and never break the main UI flow.
  */
 export async function sendPushNotification(opts: SendPushOptions): Promise<void> {
@@ -24,16 +49,7 @@ export async function sendPushNotification(opts: SendPushOptions): Promise<void>
   const relaySecret = (import.meta.env.VITE_FCM_RELAY_SECRET || '').trim();
 
   try {
-    let q;
-    if (opts.targetUsername) {
-      q = query(collection(db, 'fcmTokens'), where('username', '==', opts.targetUsername));
-    } else if (opts.targetRole) {
-      q = query(collection(db, 'fcmTokens'), where('role', '==', opts.targetRole));
-    } else {
-      q = collection(db, 'fcmTokens');
-    }
-
-    const snap = await getDocs(q);
+    const snap = await getDocs(collection(db, 'fcmTokens'));
     const targetSet =
       opts.targetUsernames && opts.targetUsernames.length > 0
         ? new Set(opts.targetUsernames)
@@ -43,11 +59,24 @@ export async function sendPushNotification(opts: SendPushOptions): Promise<void>
     snap.forEach((d) => {
       const data = d.data();
       if (!data?.token) return;
-      if (opts.excludeUsername && data.username === opts.excludeUsername) return;
-      if (targetSet && !targetSet.has(String(data.username || ''))) return;
+
+      const deviceUsernames = getDeviceUsernames(data);
+      const deviceRoles = getDeviceRoles(data);
+
+      // Ignore logged-out devices
+      if (deviceUsernames.length === 0) return;
+
+      // Exclude the sender's own device (including if sender is one of the linked sub-accounts)
+      if (opts.excludeUsername && deviceUsernames.includes(opts.excludeUsername)) return;
+
+      if (opts.targetUsername && !deviceUsernames.includes(opts.targetUsername)) return;
+      if (opts.targetRole && !deviceRoles.includes(opts.targetRole)) return;
+      if (targetSet && !deviceUsernames.some((u) => targetSet.has(u))) return;
+
       tokens.push(String(data.token));
     });
 
+    // Deduplicate by device token so broadcast/shared alerts never spam a multi-account device
     const uniqueTokens = [...new Set(tokens)];
     if (uniqueTokens.length === 0) return;
 

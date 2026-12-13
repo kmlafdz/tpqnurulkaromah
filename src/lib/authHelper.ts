@@ -1,5 +1,7 @@
 import { useEffect } from 'react';
+import { initializeApp, getApps } from 'firebase/app';
 import {
+  getAuth,
   signInWithEmailAndPassword,
   createUserWithEmailAndPassword,
   signOut,
@@ -11,12 +13,13 @@ import {
   query,
   where,
   getDocs,
+  getDoc,
   doc,
   setDoc,
   updateDoc,
   deleteField,
 } from 'firebase/firestore';
-import { auth, db } from '@/lib/firebase';
+import { auth, db, firebaseConfig } from '@/lib/firebase';
 
 export interface AuthUserProfile {
   uid: string;
@@ -24,6 +27,7 @@ export interface AuthUserProfile {
   role: 'admin' | 'teacher' | 'parent';
   isActive: boolean;
   isFirstLogin?: boolean;
+  displayName?: string;
 }
 
 export function normalizeLoginUsername(username: string): string {
@@ -41,6 +45,31 @@ export function toVirtualEmail(username: string): string {
  */
 export function toAuthPassword(rawPassword: string): string {
   return rawPassword.length >= 6 ? rawPassword : `${rawPassword}__tpqnk`;
+}
+
+export async function resolveAccountDisplayName(
+  username: string,
+  role: 'admin' | 'teacher' | 'parent'
+): Promise<string> {
+  try {
+    if (role === 'admin') return username === 'kemaldev' ? 'Developer Admin' : 'Admin TPQ';
+    if (role === 'teacher') {
+      const snap = await getDoc(doc(db, 'teachers', username));
+      if (snap.exists() && snap.data()?.name) return String(snap.data().name);
+      return `Guru ${username}`;
+    }
+    const snap = await getDoc(doc(db, 'students', username));
+    if (snap.exists() && snap.data()?.name) return String(snap.data().name);
+    return `Santri ${username}`;
+  } catch {
+    return username;
+  }
+}
+
+export function getHomePathForRole(role: 'admin' | 'teacher' | 'parent'): string {
+  if (role === 'admin') return '/admin';
+  if (role === 'teacher') return '/guru';
+  return '/orang-tua';
 }
 
 export type VirtualLoginResult =
@@ -73,21 +102,23 @@ export async function signInWithVirtualAuth(
       await signOut(auth);
       return { status: 'inactive' };
     }
-    // Clean up any leftover plaintext password after successful Auth sign-in
     if (data.password !== undefined) {
       updateDoc(doc(db, 'users', userDoc.id), {
         authMigrated: true,
         password: deleteField(),
       }).catch(() => {});
     }
+    const role = data.role as 'admin' | 'teacher' | 'parent';
+    const displayName = await resolveAccountDisplayName(data.username, role);
     return {
       status: 'ok',
       user: {
         uid: userDoc.id,
         username: data.username,
-        role: data.role as 'admin' | 'teacher' | 'parent',
+        role,
         isActive: data.isActive,
         isFirstLogin: data.isFirstLogin,
+        displayName,
       },
     };
   } catch (authErr: any) {
@@ -124,8 +155,6 @@ export async function signInWithVirtualAuth(
         password: deleteField(),
       });
     } catch (createErr: any) {
-      // If email already exists in Firebase Auth (e.g. password was reset in Firestore by admin),
-      // try signing in with the new password; if that fails, rethrow.
       if (createErr?.code === 'auth/email-already-in-use') {
         await signInWithEmailAndPassword(auth, virtualEmail, authPassword);
       } else {
@@ -133,14 +162,17 @@ export async function signInWithVirtualAuth(
       }
     }
 
+    const role = data.role as 'admin' | 'teacher' | 'parent';
+    const displayName = await resolveAccountDisplayName(data.username, role);
     return {
       status: 'ok',
       user: {
         uid: userDoc.id,
         username: data.username,
-        role: data.role as 'admin' | 'teacher' | 'parent',
+        role,
         isActive: data.isActive,
         isFirstLogin: data.isFirstLogin,
+        displayName,
       },
     };
   }
@@ -162,11 +194,106 @@ export async function signInWithVirtualAuth(
         username: 'kemaldev',
         role: 'admin',
         isActive: true,
+        displayName: 'Developer Admin',
       },
     };
   }
 
   return { status: 'invalid' };
+}
+
+function getSubAccountVerifierAuth() {
+  const existing = getApps().find((a) => a.name === 'sub-auth-verifier');
+  const secondaryApp = existing || initializeApp(firebaseConfig, 'sub-auth-verifier');
+  return getAuth(secondaryApp);
+}
+
+/**
+ * Verifies a sub-account's credentials without overwriting the primary Firebase Auth session.
+ */
+export async function verifySubAccountCredentials(
+  rawUsername: string,
+  rawPassword: string
+): Promise<Exclude<VirtualLoginResult, { status: 'bootstrap_admin'; user: AuthUserProfile }>> {
+  const searchUsername = normalizeLoginUsername(rawUsername);
+  const virtualEmail = toVirtualEmail(searchUsername);
+  const authPassword = toAuthPassword(rawPassword);
+  const usersRef = collection(db, 'users');
+  const verifierAuth = getSubAccountVerifierAuth();
+
+  try {
+    await signInWithEmailAndPassword(verifierAuth, virtualEmail, authPassword);
+    await signOut(verifierAuth).catch(() => {});
+
+    const snap = await getDocs(query(usersRef, where('username', '==', searchUsername)));
+    if (snap.empty) return { status: 'invalid' };
+    const userDoc = snap.docs[0];
+    const data = userDoc.data();
+    if (!data.isActive) return { status: 'inactive' };
+
+    const role = data.role as 'admin' | 'teacher' | 'parent';
+    const displayName = await resolveAccountDisplayName(data.username, role);
+    return {
+      status: 'ok',
+      user: {
+        uid: userDoc.id,
+        username: data.username,
+        role,
+        isActive: data.isActive,
+        isFirstLogin: data.isFirstLogin,
+        displayName,
+      },
+    };
+  } catch (authErr: any) {
+    const code = authErr?.code || '';
+    const isUnmigratedOrBadCred =
+      code === 'auth/user-not-found' ||
+      code === 'auth/invalid-credential' ||
+      code === 'auth/wrong-password';
+    if (!isUnmigratedOrBadCred) {
+      throw authErr;
+    }
+  }
+
+  // Fallback for legacy unmigrated sub-account
+  const legacySnap = await getDocs(
+    query(usersRef, where('username', '==', searchUsername), where('password', '==', rawPassword))
+  );
+  if (legacySnap.empty) return { status: 'invalid' };
+
+  const userDoc = legacySnap.docs[0];
+  const data = userDoc.data();
+  if (!data.isActive) return { status: 'inactive' };
+
+  try {
+    await createUserWithEmailAndPassword(verifierAuth, virtualEmail, authPassword);
+    await signOut(verifierAuth).catch(() => {});
+    await updateDoc(doc(db, 'users', userDoc.id), {
+      authMigrated: true,
+      password: deleteField(),
+    });
+  } catch (createErr: any) {
+    if (createErr?.code === 'auth/email-already-in-use') {
+      await signInWithEmailAndPassword(verifierAuth, virtualEmail, authPassword);
+      await signOut(verifierAuth).catch(() => {});
+    } else {
+      throw createErr;
+    }
+  }
+
+  const role = data.role as 'admin' | 'teacher' | 'parent';
+  const displayName = await resolveAccountDisplayName(data.username, role);
+  return {
+    status: 'ok',
+    user: {
+      uid: userDoc.id,
+      username: data.username,
+      role,
+      isActive: data.isActive,
+      isFirstLogin: data.isFirstLogin,
+      displayName,
+    },
+  };
 }
 
 export async function syncCurrentAuthPassword(newRawPassword: string): Promise<void> {

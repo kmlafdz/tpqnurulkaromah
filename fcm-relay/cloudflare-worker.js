@@ -360,7 +360,16 @@ export default {
       );
 
       const tokenDocs = await listFirestoreDocs(projectId, accessToken, 'fcmTokens');
-      const allTokens = tokenDocs.map((t) => t.token).filter(Boolean);
+      const tokenMatchesUsername = (t, uname) =>
+        String(t.username || '') === uname ||
+        (Array.isArray(t.linkedUsernames) && t.linkedUsernames.map(String).includes(uname));
+      const tokenMatchesRole = (t, role) =>
+        String(t.role || '') === role ||
+        (Array.isArray(t.linkedRoles) && t.linkedRoles.map(String).includes(role));
+      const activeTokenDocs = tokenDocs.filter(
+        (t) => t.token && (t.username || (Array.isArray(t.linkedUsernames) && t.linkedUsernames.length > 0))
+      );
+      const allTokens = activeTokenDocs.map((t) => t.token).filter(Boolean);
       if (allTokens.length === 0) return;
 
       const todayWib = getWibDateStr(0);
@@ -391,13 +400,13 @@ export default {
         if (cn.targetType === 'all') {
           targetTokens = allTokens;
         } else if (cn.targetType === 'parent' || cn.targetType === 'teacher') {
-          targetTokens = tokenDocs
-            .filter((t) => t.role === cn.targetType)
+          targetTokens = activeTokenDocs
+            .filter((t) => tokenMatchesRole(t, cn.targetType))
             .map((t) => t.token);
         } else if (cn.targetType === 'specific' && Array.isArray(cn.targetUsernames)) {
-          const userSet = new Set(cn.targetUsernames.map(String));
-          targetTokens = tokenDocs
-            .filter((t) => userSet.has(String(t.username || '')))
+          const userList = cn.targetUsernames.map(String);
+          targetTokens = activeTokenDocs
+            .filter((t) => userList.some((u) => tokenMatchesUsername(t, u)))
             .map((t) => t.token);
         }
 
@@ -424,9 +433,17 @@ export default {
         return;
       }
 
-      // 1. Tanggal 28: Pengingat Pelunasan Pembayaran
+      // 1. Tanggal 28: Pengingat Pelunasan Pembayaran (Personal per student, reaches sub-accounts too)
       if (todayWib.dayOfMonth === 28) {
-        const payments = await listFirestoreDocs(projectId, accessToken, 'payments');
+        const [payments, students] = await Promise.all([
+          listFirestoreDocs(projectId, accessToken, 'payments'),
+          listFirestoreDocs(projectId, accessToken, 'students'),
+        ]);
+        const studentNameById = new Map();
+        for (const st of students) {
+          const id = String(st._docName || '').split('/').pop();
+          if (id && st.name) studentNameById.set(id, String(st.name));
+        }
         const unpaidByStudent = new Map();
         for (const p of payments) {
           if (p.status === 'BELUM_BAYAR' && p.studentId) {
@@ -437,15 +454,19 @@ export default {
           }
         }
         for (const [studentId, info] of unpaidByStudent.entries()) {
-          const studentTokens = tokenDocs
-            .filter((t) => t.username === studentId)
+          const studentTokens = activeTokenDocs
+            .filter((t) => tokenMatchesUsername(t, String(studentId)))
             .map((t) => t.token);
           if (studentTokens.length > 0) {
+            const studentName = studentNameById.get(String(studentId));
+            const title = studentName
+              ? `[${studentName}] Pengingat Pelunasan Pembayaran TPQ`
+              : 'Pengingat Pelunasan Pembayaran TPQ';
             await sendFcmMessages(
               projectId,
               accessToken,
               studentTokens,
-              'Pengingat Pelunasan Pembayaran TPQ',
+              title,
               `Terdapat ${info.count} tagihan belum lunas (Total Rp ${info.total.toLocaleString('id-ID')}). Mohon segera diselesaikan.`,
               { category: 'Pembayaran' }
             );

@@ -11,7 +11,7 @@ import {
   where,
 } from 'firebase/firestore';
 import { db } from '@/lib/firebase';
-import { useAuthStore } from '@/store/authStore';
+import { useAuthStore, type UserData } from '@/store/authStore';
 import { isNativeApp } from '@/lib/platform';
 import { sendPushNotification } from '@/lib/pushSender';
 
@@ -67,9 +67,15 @@ function formatYmdOffset(daysOffset: number): string {
 
 async function persistFcmToken(
   token: string,
-  userData: { uid: string; username: string; role: string } | null
+  userData: UserData | null,
+  linkedAccounts: UserData[]
 ) {
   if (!token || !token.trim()) return;
+  const effectiveAccounts =
+    linkedAccounts.length > 0 ? linkedAccounts : userData ? [userData] : [];
+  const linkedUsernames = [...new Set(effectiveAccounts.map((a) => a.username).filter(Boolean))];
+  const linkedRoles = [...new Set(effectiveAccounts.map((a) => a.role).filter(Boolean))];
+
   try {
     await setDoc(
       doc(db, 'fcmTokens', token),
@@ -78,6 +84,8 @@ async function persistFcmToken(
         uid: userData?.uid ?? null,
         username: userData?.username ?? null,
         role: userData?.role ?? null,
+        linkedUsernames,
+        linkedRoles,
         platform: 'android',
         updatedAt: serverTimestamp(),
       },
@@ -162,8 +170,13 @@ async function sendInlineReplyToGroup(
 
 export function useFcmSync() {
   const userData = useAuthStore((s) => s.userData);
+  const linkedAccounts = useAuthStore((s) => s.linkedAccounts);
 
-  // 1. Sync FCM device token, native reply user context, inline replies & notification route open
+  const linkedSignature = linkedAccounts
+    .map((a) => `${a.username}:${a.role}:${a.displayName || ''}`)
+    .join('|');
+
+  // 1. Sync FCM device token (with all linked sub-accounts), native reply user context, inline replies & notification route open
   useEffect(() => {
     if (!isNativeApp()) return;
 
@@ -188,7 +201,7 @@ export function useFcmSync() {
           import('@tauri-apps/api/event'),
         ]);
 
-        // Save sender identity into Android SharedPreferences so native inline reply works even when app is killed
+        // Save active sender identity into Android SharedPreferences so native inline reply works even when app is killed
         if (userData?.username && userData?.role) {
           let senderName = userData.username;
           let senderClass = '';
@@ -231,12 +244,12 @@ export function useFcmSync() {
 
         const currentToken = await invoke<string | null>('get_fcm_token');
         if (!cancelled && currentToken) {
-          await persistFcmToken(currentToken, userData);
+          await persistFcmToken(currentToken, userData, linkedAccounts);
         }
 
         const offToken = await listen<string>('fcm-token-received', (event) => {
           if (!cancelled && event.payload) {
-            void persistFcmToken(event.payload, userData);
+            void persistFcmToken(event.payload, userData, linkedAccounts);
           }
         });
 
@@ -288,18 +301,34 @@ export function useFcmSync() {
       if (unlistenReply) unlistenReply();
       if (unlistenRoute) unlistenRoute();
     };
-  }, [userData?.uid, userData?.username, userData?.role]);
+  }, [userData?.uid, userData?.username, userData?.role, linkedSignature]);
 
-  // 2. Anti-spam Live Firestore Listeners (ignores offline cache & old docs)
+  // 2. Anti-spam Live Firestore Listeners:
+  //    - Broadcast/shared events (chat, pengumuman, materi) fire ONCE per device
+  //    - Personal events (absensi, pembayaran, catatan guru, rapot) fire for ALL linked parent sub-accounts
   useEffect(() => {
     if (!isNativeApp() || !userData?.username) return;
 
-    const username = userData.username;
-    const role = userData.role;
+    const effectiveAccounts =
+      linkedAccounts.length > 0 ? linkedAccounts : [userData];
+    const linkedUsernameSet = new Set(effectiveAccounts.map((a) => a.username));
+    const parentAccounts = effectiveAccounts.filter((a) => a.role === 'parent');
+    const parentUsernames = [...new Set(parentAccounts.map((a) => a.username))];
+    const hasMultipleParents = parentUsernames.length > 1;
+    const labelByUsername = new Map(
+      effectiveAccounts.map((a) => [a.username, a.displayName || a.username])
+    );
+
+    const prefixForStudent = (studentId?: string) => {
+      if (!hasMultipleParents || !studentId) return '';
+      const name = labelByUsername.get(studentId) || studentId;
+      return `[${name}] `;
+    };
+
     const sessionStartMs = Date.now();
     const unsubs: Array<() => void> = [];
 
-    // A. Group Chat Messages -> WhatsApp-style grouped notification + inline reply
+    // A. Group Chat Messages (Shared — 1x per device, ignore any linked account's own messages)
     let chatInitialized = false;
     unsubs.push(
       onSnapshot(collection(db, 'group_messages'), (snap) => {
@@ -311,7 +340,7 @@ export function useFcmSync() {
         snap.docChanges().forEach((change) => {
           if (change.type === 'added') {
             const d = change.doc.data();
-            if (d.senderId && d.senderId !== username) {
+            if (d.senderId && !linkedUsernameSet.has(String(d.senderId))) {
               if (!markAndCheckShouldNotify(`chat_${change.doc.id}`, d.createdAt, sessionStartMs)) {
                 return;
               }
@@ -324,7 +353,7 @@ export function useFcmSync() {
       })
     );
 
-    // B. Admin Announcements (Pengumuman) -> for parents & teachers
+    // B. Admin Announcements (Shared — 1x per device)
     let infoInit = false;
     unsubs.push(
       onSnapshot(collection(db, 'admin_announcements'), (snap) => {
@@ -346,12 +375,13 @@ export function useFcmSync() {
       })
     );
 
-    // C. Parent-specific live notifications
-    if (role === 'parent') {
+    // C. Parent-specific live notifications (covers active account AND all linked parent sub-accounts)
+    if (parentUsernames.length > 0) {
+      // C1. Attendance (Personal per linked student)
       let attInit = false;
       unsubs.push(
         onSnapshot(
-          query(collection(db, 'attendance'), where('studentId', '==', username)),
+          query(collection(db, 'attendance'), where('studentId', 'in', parentUsernames)),
           (snap) => {
             if (snap.metadata.fromCache) return;
             if (!attInit) {
@@ -371,8 +401,9 @@ export function useFcmSync() {
                       : d.status === 'S'
                         ? 'Sakit'
                         : 'Alfa';
+                const pfx = prefixForStudent(d.studentId);
                 void triggerAndroidNotification(
-                  `Absensi ${d.date || ''}: ${st}`,
+                  `${pfx}Absensi ${d.date || ''}: ${st}`,
                   `Ananda tercatat ${st}${d.time ? ` pukul ${d.time} WIB` : ''}.`
                 );
               }
@@ -381,10 +412,11 @@ export function useFcmSync() {
         )
       );
 
+      // C2. Payments (Personal per linked student)
       let payInit = false;
       unsubs.push(
         onSnapshot(
-          query(collection(db, 'payments'), where('studentId', '==', username)),
+          query(collection(db, 'payments'), where('studentId', 'in', parentUsernames)),
           (snap) => {
             if (snap.metadata.fromCache) return;
             if (!payInit) {
@@ -404,8 +436,9 @@ export function useFcmSync() {
                       ? 'Pembayaran Menunggu Konfirmasi'
                       : 'Pembayaran Lunas';
                 const nominal = Number(d.amount || 0).toLocaleString('id-ID');
+                const pfx = prefixForStudent(d.studentId);
                 void triggerAndroidNotification(
-                  `${label}: ${d.title || d.type || 'TPQ'}`,
+                  `${pfx}${label}: ${d.title || d.type || 'TPQ'}`,
                   `Nominal Rp ${nominal}`
                 );
               }
@@ -414,6 +447,7 @@ export function useFcmSync() {
         )
       );
 
+      // C3. Materials (Shared — 1x per device even if multiple parent sub-accounts exist)
       let matInit = false;
       unsubs.push(
         onSnapshot(collection(db, 'materials'), (snap) => {
@@ -437,10 +471,11 @@ export function useFcmSync() {
         })
       );
 
+      // C4. Student Notes (Personal per linked student)
       let noteInit = false;
       unsubs.push(
         onSnapshot(
-          query(collection(db, 'student_notes'), where('studentId', '==', username)),
+          query(collection(db, 'student_notes'), where('studentId', 'in', parentUsernames)),
           (snap) => {
             if (snap.metadata.fromCache) return;
             if (!noteInit) {
@@ -453,8 +488,9 @@ export function useFcmSync() {
                 if (!markAndCheckShouldNotify(`note_${change.doc.id}`, d.createdAt, sessionStartMs)) {
                   return;
                 }
+                const pfx = prefixForStudent(d.studentId);
                 void triggerAndroidNotification(
-                  `Catatan Guru: ${d.title || 'Catatan Baru'}`,
+                  `${pfx}Catatan Guru: ${d.title || 'Catatan Baru'}`,
                   d.note || 'Ada catatan baru untuk ananda.'
                 );
               }
@@ -463,10 +499,11 @@ export function useFcmSync() {
         )
       );
 
+      // C5. Raports (Personal per linked student)
       let rapotInit = false;
       unsubs.push(
         onSnapshot(
-          query(collection(db, 'raports'), where('studentId', '==', username)),
+          query(collection(db, 'raports'), where('studentId', 'in', parentUsernames)),
           (snap) => {
             if (snap.metadata.fromCache) return;
             if (!rapotInit) {
@@ -480,8 +517,9 @@ export function useFcmSync() {
                 if (!markAndCheckShouldNotify(`rapot_${change.doc.id}_${ts || ''}`, ts, sessionStartMs)) {
                   return;
                 }
+                const pfx = prefixForStudent(d.studentId);
                 void triggerAndroidNotification(
-                  `Rapot ${d.periodTitle || `Semester ${d.semester || ''}`} Tersedia`,
+                  `${pfx}Rapot ${d.periodTitle || `Semester ${d.semester || ''}`} Tersedia`,
                   `Tahun Ajaran ${d.academicYear || ''} — Ketuk untuk melihat nilai.`
                 );
               }
@@ -494,9 +532,9 @@ export function useFcmSync() {
     return () => {
       unsubs.forEach((fn) => fn());
     };
-  }, [userData?.username, userData?.role]);
+  }, [userData?.username, userData?.role, linkedSignature]);
 
-  // 3. Daily Scheduled Reminder Check (Tanggal 28 pembayaran, H-3 agenda/libur, H-1 ujian)
+  // 3. Daily Scheduled Reminder Check (Tanggal 28 pembayaran per linked parent; H-3 agenda/libur & H-1 ujian 1x per device)
   useEffect(() => {
     if (!isNativeApp() || !userData?.username) return;
     const todayStr = formatYmdOffset(0);
@@ -504,30 +542,38 @@ export function useFcmSync() {
     const h3Str = formatYmdOffset(3);
     const h1Str = formatYmdOffset(1);
 
+    const effectiveAccounts =
+      linkedAccounts.length > 0 ? linkedAccounts : [userData];
+    const parentAccounts = effectiveAccounts.filter((a) => a.role === 'parent');
+    const hasMultipleParents = parentAccounts.length > 1;
+
     const runDailyChecks = async () => {
       try {
-        // 1. Pengingat pelunasan pembayaran setiap tanggal 28 (Wali Santri)
-        if (userData.role === 'parent' && todayDay === 28) {
-          const payKey = `rem_pay_28_${todayStr}_${userData.username}`;
-          if (!localStorage.getItem(payKey)) {
-            const paySnap = await getDocs(
-              query(collection(db, 'payments'), where('studentId', '==', userData.username))
-            );
-            const unpaid = paySnap.docs
-              .map((d) => d.data())
-              .filter((p) => p.status === 'BELUM_BAYAR');
-            if (unpaid.length > 0) {
-              const total = unpaid.reduce((s, p) => s + Number(p.amount || 0), 0);
-              await triggerAndroidNotification(
-                'Pengingat Pelunasan Pembayaran TPQ',
-                `Terdapat ${unpaid.length} tagihan belum lunas (Total Rp ${total.toLocaleString('id-ID')}). Mohon segera diselesaikan.`
+        // 1. Pengingat pelunasan pembayaran setiap tanggal 28 (Personal untuk tiap akun wali tertaut)
+        if (todayDay === 28 && parentAccounts.length > 0) {
+          for (const acc of parentAccounts) {
+            const payKey = `rem_pay_28_${todayStr}_${acc.username}`;
+            if (!localStorage.getItem(payKey)) {
+              const paySnap = await getDocs(
+                query(collection(db, 'payments'), where('studentId', '==', acc.username))
               );
-              localStorage.setItem(payKey, '1');
+              const unpaid = paySnap.docs
+                .map((d) => d.data())
+                .filter((p) => p.status === 'BELUM_BAYAR');
+              if (unpaid.length > 0) {
+                const total = unpaid.reduce((s, p) => s + Number(p.amount || 0), 0);
+                const pfx = hasMultipleParents ? `[${acc.displayName || acc.username}] ` : '';
+                await triggerAndroidNotification(
+                  `${pfx}Pengingat Pelunasan Pembayaran TPQ`,
+                  `Terdapat ${unpaid.length} tagihan belum lunas (Total Rp ${total.toLocaleString('id-ID')}). Mohon segera diselesaikan.`
+                );
+                localStorage.setItem(payKey, '1');
+              }
             }
           }
         }
 
-        // 2. Pengingat 3 hari sebelum agenda / hari libur
+        // 2. Pengingat 3 hari sebelum agenda / hari libur (1x per perangkat — anti-spam)
         const calSnap = await getDocs(collection(db, 'academic_calendar'));
         for (const d of calSnap.docs) {
           const ev = d.data();
@@ -545,7 +591,7 @@ export function useFcmSync() {
           }
         }
 
-        // 3. Pengingat 1 hari sebelum ujian
+        // 3. Pengingat 1 hari sebelum ujian (1x per perangkat — anti-spam)
         const examSnap = await getDocs(collection(db, 'exam_periods'));
         for (const d of examSnap.docs) {
           const ex = d.data();
@@ -567,5 +613,5 @@ export function useFcmSync() {
     };
 
     void runDailyChecks();
-  }, [userData?.username, userData?.role]);
+  }, [userData?.username, userData?.role, linkedSignature]);
 }

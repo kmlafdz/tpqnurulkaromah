@@ -27,7 +27,8 @@ import {
 
 import { useAlertConfirm } from '@/components/AlertConfirm';
 import { autoCloseExpiredSessions } from '@/lib/sessionHelper';
-import { useRequireFirebaseAuth } from '@/lib/authHelper';
+import { useRequireFirebaseAuth, getHomePathForRole } from '@/lib/authHelper';
+import AccountSwitcher from '@/components/AccountSwitcher';
 
 export default function ParentLayout() {
   const { userData, logout, isHydrated } = useAuthStore();
@@ -254,8 +255,12 @@ export default function ParentLayout() {
       { confirmText: 'Keluar', isDestructive: true }
     );
     if (ok) {
-      logout();
-      navigate(isNativeApp() ? '/login' : '/', { replace: true });
+      const nextActive = logout();
+      if (nextActive) {
+        navigate(getHomePathForRole(nextActive.role), { replace: true });
+      } else {
+        navigate(isNativeApp() ? '/login' : '/', { replace: true });
+      }
     }
   };
 
@@ -330,8 +335,9 @@ export default function ParentLayout() {
           <p className="text-[10px] text-white/50 leading-relaxed">Hubungi Admin TPQ untuk pertanyaan seputar data santri.</p>
         </div>
 
-        {/* Logout */}
-        <div className="p-3 border-t border-white/10 shrink-0">
+        {/* Logout & Account Switcher */}
+        <div className="p-3 border-t border-white/10 shrink-0 space-y-2">
+          <AccountSwitcher variant="sidebar" />
           <button
             onClick={handleLogout}
             className="w-full flex items-center gap-3 px-4 py-3 rounded-2xl text-rose-300 hover:text-rose-100 hover:bg-rose-500/10 transition-colors text-[13px] font-semibold cursor-pointer"

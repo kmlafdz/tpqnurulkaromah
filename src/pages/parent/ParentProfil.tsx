@@ -6,6 +6,8 @@ import { db } from '@/lib/firebase';
 import { doc, getDoc, updateDoc, setDoc } from 'firebase/firestore';
 import { UserCircle, Shield, Eye, EyeOff, CheckCircle2, AlertCircle, Edit3, Save, X, Lock, LogOut } from '@/components/VadivamIcons';
 import { useAlertConfirm } from '@/components/AlertConfirm';
+import AccountSwitcher from '@/components/AccountSwitcher';
+import { getHomePathForRole } from '@/lib/authHelper';
 
 export default function ParentProfil() {
   const { userData, logout } = useAuthStore();
@@ -22,8 +24,12 @@ export default function ParentProfil() {
       { confirmText: 'Keluar', isDestructive: true }
     );
     if (ok) {
-      logout();
-      navigate(isNativeApp() ? '/login' : '/', { replace: true });
+      const nextActive = logout();
+      if (nextActive) {
+        navigate(getHomePathForRole(nextActive.role), { replace: true });
+      } else {
+        navigate(isNativeApp() ? '/login' : '/', { replace: true });
+      }
     }
   };
 
@@ -476,6 +482,9 @@ export default function ParentProfil() {
             Login menggunakan <strong>NIS ({userData?.username})</strong> sebagai username. Password default adalah <strong>tpqnk2026</strong> — segera ganti untuk keamanan akun.
           </p>
         </div>
+
+        {/* Multi-Account / Sub-Account Card */}
+        <AccountSwitcher variant="card" />
 
         {/* Logout Card */}
         <div className="bg-white rounded-3xl p-5 border border-gray-100 shadow-sm flex flex-col items-center">
