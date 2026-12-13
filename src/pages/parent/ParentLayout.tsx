@@ -28,7 +28,7 @@ import {
 import { useAlertConfirm } from '@/components/AlertConfirm';
 import { autoCloseExpiredSessions } from '@/lib/sessionHelper';
 import { useRequireFirebaseAuth, getHomePathForRole } from '@/lib/authHelper';
-import AccountSwitcher from '@/components/AccountSwitcher';
+import AccountSwitcher, { AccountSwitcherModal } from '@/components/AccountSwitcher';
 
 export default function ParentLayout() {
   const { userData, logout, isHydrated } = useAuthStore();
@@ -38,6 +38,61 @@ export default function ParentLayout() {
 
   const [isProfileComplete, setIsProfileComplete] = React.useState<boolean>(true);
   const [unreadChatCount, setUnreadChatCount] = React.useState<number>(0);
+  const [showAccountModal, setShowAccountModal] = React.useState<boolean>(false);
+
+  const profileLongPressTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
+  const profileLongPressFiredRef = React.useRef<boolean>(false);
+  const profileTouchStartPosRef = React.useRef<{ x: number; y: number } | null>(null);
+
+  const clearProfileLongPress = React.useCallback(() => {
+    if (profileLongPressTimerRef.current) {
+      clearTimeout(profileLongPressTimerRef.current);
+      profileLongPressTimerRef.current = null;
+    }
+    profileTouchStartPosRef.current = null;
+  }, []);
+
+  React.useEffect(() => {
+    return () => {
+      if (profileLongPressTimerRef.current) {
+        clearTimeout(profileLongPressTimerRef.current);
+      }
+    };
+  }, []);
+
+  const startProfileLongPress = React.useCallback(() => {
+    clearProfileLongPress();
+    profileLongPressFiredRef.current = false;
+    profileLongPressTimerRef.current = setTimeout(() => {
+      profileLongPressFiredRef.current = true;
+      profileLongPressTimerRef.current = null;
+      setShowAccountModal(true);
+    }, 450);
+  }, [clearProfileLongPress]);
+
+  const handleProfileTouchStart = React.useCallback((e: React.TouchEvent) => {
+    const t = e.touches[0];
+    startProfileLongPress();
+    if (t) {
+      profileTouchStartPosRef.current = { x: t.clientX, y: t.clientY };
+    }
+  }, [startProfileLongPress]);
+
+  const handleProfileTouchMove = React.useCallback((e: React.TouchEvent) => {
+    if (!profileTouchStartPosRef.current) return;
+    const t = e.touches[0];
+    if (!t) return;
+    const dx = Math.abs(t.clientX - profileTouchStartPosRef.current.x);
+    const dy = Math.abs(t.clientY - profileTouchStartPosRef.current.y);
+    if (dx > 10 || dy > 10) {
+      clearProfileLongPress();
+    }
+  }, [clearProfileLongPress]);
+
+  const handleProfileMouseDown = React.useCallback((e: React.MouseEvent) => {
+    if (e.button !== 0) return;
+    startProfileLongPress();
+  }, [startProfileLongPress]);
 
   React.useEffect(() => {
     if (!userData?.username) return;
@@ -423,13 +478,35 @@ export default function ParentLayout() {
                   </div>
                 );
               }
+              const isProfilTab = item.name === 'Profil';
               return (
                 <NavLink
                   key={item.name}
                   to={item.path}
                   end={item.exact}
+                  onTouchStart={isProfilTab ? handleProfileTouchStart : undefined}
+                  onTouchMove={isProfilTab ? handleProfileTouchMove : undefined}
+                  onTouchEnd={isProfilTab ? clearProfileLongPress : undefined}
+                  onTouchCancel={isProfilTab ? clearProfileLongPress : undefined}
+                  onMouseDown={isProfilTab ? handleProfileMouseDown : undefined}
+                  onMouseUp={isProfilTab ? clearProfileLongPress : undefined}
+                  onMouseLeave={isProfilTab ? clearProfileLongPress : undefined}
+                  onContextMenu={isProfilTab ? (e) => e.preventDefault() : undefined}
+                  onClick={
+                    isProfilTab
+                      ? (e) => {
+                          if (profileLongPressFiredRef.current) {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            profileLongPressFiredRef.current = false;
+                          }
+                        }
+                      : undefined
+                  }
                   className={({ isActive }) =>
                     `flex flex-col items-center gap-0.5 py-2.5 px-3 flex-1 transition-all ${
+                      isProfilTab ? 'select-none' : ''
+                    } ${
                       isActive ? 'text-[#7C3AED]' : 'text-gray-400'
                     }`
                   }
@@ -453,6 +530,8 @@ export default function ParentLayout() {
           </div>
         </nav>
       )}
+      {/* ── Account Switcher Modal (opened via long-press on Profil tab) ── */}
+      <AccountSwitcherModal open={showAccountModal} onClose={() => setShowAccountModal(false)} />
     </div>
   );
 }

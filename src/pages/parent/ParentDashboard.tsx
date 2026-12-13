@@ -50,6 +50,7 @@ export default function ParentDashboard() {
   const [studentData, setStudentData] = useState<any>(null);
   const [classData, setClassData] = useState<any>(null);
   const [teacherName, setTeacherName] = useState('');
+  const [teacherGender, setTeacherGender] = useState<'L' | 'P' | ''>('');
   const [attendanceList, setAttendanceList] = useState<any[]>([]);
   const [teacherNotes, setTeacherNotes] = useState<StudentNote[]>([]);
   const [adminInfos, setAdminInfos] = useState<AdminAnnouncement[]>([]);
@@ -93,7 +94,12 @@ export default function ParentDashboard() {
             const tQ = query(collection(db, 'teachers'), where('className', '==', sData.className));
             const tSnap = await getDocs(tQ);
             if (!tSnap.empty && active) {
-              setTeacherName(tSnap.docs[0].data().name || '');
+              const tData = tSnap.docs[0].data();
+              setTeacherName(tData.name || '');
+              setTeacherGender(tData.gender === 'L' || tData.gender === 'P' ? tData.gender : '');
+            } else if (active) {
+              setTeacherName('');
+              setTeacherGender('');
             }
           }
         }
@@ -522,7 +528,9 @@ export default function ParentDashboard() {
               {teacherName && (
                 <div className="flex items-center gap-1.5 text-[11px] text-gray-500 min-w-0">
                   <Users className="w-3 h-3 text-purple-400 flex-shrink-0" />
-                  <span className="font-semibold truncate">Ustadz/ah: {teacherName}</span>
+                  <span className="font-semibold truncate">
+                    {teacherGender === 'L' ? 'Ustadz' : teacherGender === 'P' ? 'Ustadzah' : 'Ustadz/ah'}: {teacherName}
+                  </span>
                 </div>
               )}
               {studentData?.parentName && (

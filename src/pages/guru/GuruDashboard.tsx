@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { 
@@ -16,12 +16,14 @@ import {
   Award,
   BookOpen,
   FileBarChart,
-  Lock
+  Lock,
+  TrendingUp,
+  TrendingDown
 } from '@/components/VadivamIcons';
 import { findRunningExamPeriod, type ExamPeriod } from '@/lib/examTypes';
 import { useAuthStore } from '@/store/authStore';
 import { db } from '@/lib/firebase';
-import { doc, getDoc, setDoc, collection, query, where, onSnapshot, updateDoc, serverTimestamp } from 'firebase/firestore';
+import { doc, getDoc, getDocs, setDoc, collection, query, where, onSnapshot, updateDoc, serverTimestamp } from 'firebase/firestore';
 import DailyStatsChart from '@/components/DailyStatsChart';
 import { useAlertConfirm } from '@/components/AlertConfirm';
 
@@ -33,6 +35,8 @@ export default function GuruDashboard() {
   const [classInfo, setClassInfo] = useState<any>(null);
   const [classStudents, setClassStudents] = useState<any[]>([]);
   const [attendanceRecords, setAttendanceRecords] = useState<any[]>([]);
+  const [classAttendanceHistory, setClassAttendanceHistory] = useState<any[]>([]);
+  const [loadingAttendanceStats, setLoadingAttendanceStats] = useState(false);
   const [classStatus, setClassStatus] = useState<'BELUM_DIBUKA' | 'SEDANG_BERLANGSUNG' | 'SELESAI'>('BELUM_DIBUKA');
   const [totalStudents, setTotalStudents] = useState(0);
   const [presentToday, setPresentToday] = useState(0);
@@ -245,6 +249,33 @@ export default function GuruDashboard() {
       unsubscribeAttendance();
     };
   }, [teacherData]);
+
+  // 2b. Fetch class attendance history for "Santri Paling Rajin & Paling Jarang Masuk"
+  useEffect(() => {
+    if (!teacherData?.className) return;
+    let cancelled = false;
+
+    const fetchClassAttendanceHistory = async () => {
+      setLoadingAttendanceStats(true);
+      try {
+        const snap = await getDocs(
+          query(collection(db, 'attendance'), where('classId', '==', teacherData.className))
+        );
+        if (!cancelled) {
+          setClassAttendanceHistory(snap.docs.map((d) => d.data()));
+        }
+      } catch (err) {
+        console.error('Error fetching class attendance history in GuruDashboard:', err);
+      } finally {
+        if (!cancelled) setLoadingAttendanceStats(false);
+      }
+    };
+
+    fetchClassAttendanceHistory();
+    return () => {
+      cancelled = true;
+    };
+  }, [teacherData?.className, presentToday]);
 
   // Haversine formula to compute distance in meters
   const getDistance = (lat1: number, lon1: number, lat2: number, lon2: number) => {
@@ -540,6 +571,135 @@ export default function GuruDashboard() {
     }
   };
 
+  // Aggregate monthly (or fallback all-time) attendance stats per active student
+  const attendanceRankings = useMemo(() => {
+    const empty = {
+      periodLabel: '',
+      totalSessions: 0,
+      hasData: false,
+      topRajin: [] as Array<{
+        id: string;
+        name: string;
+        hadirCount: number;
+        alfaCount: number;
+        izinSakitCount: number;
+        absentCount: number;
+        rate: number;
+      }>,
+      topJarang: [] as Array<{
+        id: string;
+        name: string;
+        hadirCount: number;
+        alfaCount: number;
+        izinSakitCount: number;
+        absentCount: number;
+        rate: number;
+      }>,
+    };
+
+    if (!classStudents.length || !classAttendanceHistory.length) {
+      return empty;
+    }
+
+    const now = new Date();
+    const currentYear = now.getFullYear();
+    const currentMonthIdx = now.getMonth();
+    const currentMonthPrefix = `${currentYear}-${String(currentMonthIdx + 1).padStart(2, '0')}`;
+    const monthsId = [
+      'Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni',
+      'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'
+    ];
+
+    const currentMonthRecords = classAttendanceHistory.filter(
+      (r) => typeof r.date === 'string' && r.date.startsWith(currentMonthPrefix)
+    );
+
+    const useCurrentMonth = currentMonthRecords.length > 0;
+    const scopedRecords = useCurrentMonth ? currentMonthRecords : classAttendanceHistory;
+    const periodLabel = useCurrentMonth
+      ? `Bulan ${monthsId[currentMonthIdx]} ${currentYear}`
+      : 'Semua Periode';
+
+    const uniqueDates = new Set<string>();
+    const countsByStudent = new Map<
+      string,
+      { hadir: number; alfa: number; izinSakit: number; total: number }
+    >();
+
+    for (const r of scopedRecords) {
+      if (typeof r.date === 'string' && r.date) {
+        uniqueDates.add(r.date);
+      }
+      const sid = r.studentId;
+      if (!sid) continue;
+      const entry = countsByStudent.get(sid) || { hadir: 0, alfa: 0, izinSakit: 0, total: 0 };
+      entry.total += 1;
+      if (r.status === 'H') {
+        entry.hadir += 1;
+      } else if (r.status === 'A') {
+        entry.alfa += 1;
+      } else if (r.status === 'I' || r.status === 'S') {
+        entry.izinSakit += 1;
+      }
+      countsByStudent.set(sid, entry);
+    }
+
+    const totalSessions = uniqueDates.size;
+    if (totalSessions === 0) return empty;
+
+    const studentStats = classStudents.map((student) => {
+      const c = countsByStudent.get(student.id) || { hadir: 0, alfa: 0, izinSakit: 0, total: 0 };
+      const denom = Math.max(totalSessions, c.total);
+      const rate = denom > 0 ? Math.round((c.hadir / denom) * 100) : 0;
+      const absentCount = Math.max(denom - c.hadir, c.alfa + c.izinSakit);
+      return {
+        id: student.id,
+        name: student.name || student.id,
+        hadirCount: c.hadir,
+        alfaCount: c.alfa,
+        izinSakitCount: c.izinSakit,
+        absentCount,
+        rate,
+      };
+    });
+
+    const topRajin = [...studentStats]
+      .filter((s) => s.hadirCount > 0)
+      .sort(
+        (a, b) =>
+          b.hadirCount - a.hadirCount ||
+          b.rate - a.rate ||
+          a.alfaCount - b.alfaCount ||
+          a.name.localeCompare(b.name)
+      )
+      .slice(0, 3);
+
+    const rajinIds = new Set(topRajin.map((s) => s.id));
+    const rarelyCandidates = studentStats.filter(
+      (s) => s.hadirCount < totalSessions || s.absentCount > 0
+    );
+    const nonOverlapCandidates = rarelyCandidates.filter((s) => !rajinIds.has(s.id));
+    const jarangPool = nonOverlapCandidates.length > 0 ? nonOverlapCandidates : rarelyCandidates;
+
+    const topJarang = [...jarangPool]
+      .sort(
+        (a, b) =>
+          a.hadirCount - b.hadirCount ||
+          b.alfaCount - a.alfaCount ||
+          b.absentCount - a.absentCount ||
+          a.name.localeCompare(b.name)
+      )
+      .slice(0, 3);
+
+    return {
+      periodLabel,
+      totalSessions,
+      hasData: true,
+      topRajin,
+      topJarang,
+    };
+  }, [classStudents, classAttendanceHistory]);
+
   if (loading) {
     return <div className="p-8 text-center text-muted-foreground font-semibold">Memuat dashboard...</div>;
   }
@@ -594,6 +754,17 @@ export default function GuruDashboard() {
   const greeting =
     hourNow < 11 ? 'Selamat Pagi' : hourNow < 15 ? 'Selamat Siang' : hourNow < 18 ? 'Selamat Sore' : 'Selamat Malam';
 
+  const teacherTitle =
+    teacherData?.gender === 'L'
+      ? 'Ustadz'
+      : teacherData?.gender === 'P'
+        ? 'Ustadzah'
+        : 'Ustadz/ah';
+  const teacherDisplayName = teacherData?.name || userData?.username || 'Guru TPQ';
+  const desktopGreetingName = /^ustadz(ah)?\b/i.test(teacherDisplayName.trim())
+    ? teacherDisplayName
+    : `${teacherTitle} ${teacherDisplayName}`;
+
   const mobileGuruMenus = [
     { title: 'Scan Wajah', path: '/guru/absensi/scan', icon: ScanFace, iconBg: 'bg-emerald-100 text-emerald-700', badge: '' },
     { title: 'Santri', path: '/guru/santri', icon: Users, iconBg: 'bg-sky-100 text-sky-700', badge: '' },
@@ -618,8 +789,8 @@ export default function GuruDashboard() {
           <div className="flex items-end justify-between gap-3">
             <div className="min-w-0 flex-1">
               <h1 className="text-lg font-black text-white leading-tight">
-                Ustadz/ah<br />
-                <span className="block truncate">{teacherData?.name || userData?.username || 'Guru TPQ'}</span>
+                {teacherTitle}<br />
+                <span className="block truncate">{teacherDisplayName}</span>
               </h1>
               <p className="text-purple-300 text-xs mt-1 font-medium">
                 {getIndonesianDateString()}
@@ -713,7 +884,7 @@ export default function GuruDashboard() {
       <div className="hidden md:flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
           <h2 className="text-3xl font-extrabold tracking-tight text-[#2E0B85] flex items-center gap-2">
-            Assalamu'alaikum, {teacherData?.name || userData?.username || 'GURU'} 👋
+            Assalamu'alaikum, {desktopGreetingName} 👋
           </h2>
           <p className="text-muted-foreground mt-0.5 font-medium">Selamat datang di Dashboard Guru</p>
         </div>
@@ -933,6 +1104,171 @@ export default function GuruDashboard() {
           </div>
         </Card>
       </div>
+
+      {/* Santri Paling Rajin & Paling Jarang Masuk */}
+      {teacherData?.className && (
+        <Card className="shadow-soft border-0 bg-white rounded-3xl p-5 md:p-6">
+          <CardHeader className="px-0 pt-0 pb-4 border-b border-gray-100 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+            <div>
+              <CardTitle className="text-base font-extrabold text-[#2E0B85]">
+                Santri Paling Rajin &amp; Paling Jarang Masuk
+              </CardTitle>
+              <p className="text-xs text-muted-foreground font-medium mt-0.5">
+                Kelas {teacherData.className.replace('KELAS ', '')}
+                {attendanceRankings.hasData
+                  ? ` • ${attendanceRankings.periodLabel} (${attendanceRankings.totalSessions} pertemuan)`
+                  : ' • Rekap kehadiran santri aktif'}
+              </p>
+            </div>
+            {attendanceRankings.hasData && (
+              <span className="inline-flex items-center self-start sm:self-auto px-3 py-1 rounded-full bg-purple-50 text-[#5A29D6] border border-purple-100 text-[11px] font-bold">
+                {attendanceRankings.periodLabel}
+              </span>
+            )}
+          </CardHeader>
+
+          <CardContent className="px-0 pt-5 pb-0">
+            {loadingAttendanceStats ? (
+              <div className="flex items-center justify-center gap-2 py-8 text-xs font-semibold text-slate-400">
+                <Loader2 className="w-4 h-4 animate-spin text-[#5A29D6]" />
+                Menghitung statistik kehadiran santri...
+              </div>
+            ) : !attendanceRankings.hasData ? (
+              <div className="py-8 text-center text-xs font-semibold text-slate-400 bg-slate-50/70 rounded-2xl border border-dashed border-slate-200">
+                Belum ada data kehadiran di kelas ini untuk dirangkum.
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {/* Paling Rajin Masuk (Emerald Card) */}
+                <div className="rounded-2xl bg-emerald-50/50 border border-emerald-100 p-4 flex flex-col gap-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2.5">
+                      <div className="w-9 h-9 rounded-xl bg-emerald-100 text-emerald-700 flex items-center justify-center shrink-0">
+                        <TrendingUp className="w-4 h-4" />
+                      </div>
+                      <div>
+                        <h4 className="text-sm font-extrabold text-emerald-900 leading-tight">
+                          Paling Rajin Masuk
+                        </h4>
+                        <p className="text-[11px] text-emerald-700/80 font-medium">
+                          Kehadiran tertinggi
+                        </p>
+                      </div>
+                    </div>
+                    <span className="px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-black uppercase tracking-wider">
+                      Top 3
+                    </span>
+                  </div>
+
+                  {attendanceRankings.topRajin.length === 0 ? (
+                    <div className="py-5 text-center text-xs font-semibold text-emerald-700/70 bg-white/70 rounded-xl border border-emerald-100/70">
+                      Belum ada santri tercatat hadir pada periode ini.
+                    </div>
+                  ) : (
+                    <div className="space-y-2">
+                      {attendanceRankings.topRajin.map((student, idx) => (
+                        <div
+                          key={student.id}
+                          className="flex items-center justify-between gap-3 bg-white/90 rounded-xl px-3 py-2.5 border border-emerald-100/80 shadow-xs"
+                        >
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <span
+                              className={`w-6 h-6 rounded-full flex items-center justify-center text-[11px] font-black shrink-0 ${
+                                idx === 0
+                                  ? 'bg-emerald-600 text-white'
+                                  : idx === 1
+                                    ? 'bg-emerald-500/85 text-white'
+                                    : 'bg-emerald-100 text-emerald-800'
+                              }`}
+                            >
+                              {idx + 1}
+                            </span>
+                            <div className="min-w-0">
+                              <p className="text-xs font-extrabold text-slate-800 truncate">
+                                {student.name}
+                              </p>
+                              <p className="text-[11px] text-slate-500 font-semibold">
+                                {student.hadirCount}/{attendanceRankings.totalSessions} pertemuan hadir
+                              </p>
+                            </div>
+                          </div>
+                          <span className="px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-800 text-[11px] font-black shrink-0">
+                            {student.rate}%
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {/* Paling Jarang Masuk (Rose Card) */}
+                <div className="rounded-2xl bg-rose-50/50 border border-rose-100 p-4 flex flex-col gap-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2.5">
+                      <div className="w-9 h-9 rounded-xl bg-rose-100 text-rose-700 flex items-center justify-center shrink-0">
+                        <TrendingDown className="w-4 h-4" />
+                      </div>
+                      <div>
+                        <h4 className="text-sm font-extrabold text-rose-900 leading-tight">
+                          Paling Jarang Masuk
+                        </h4>
+                        <p className="text-[11px] text-rose-700/80 font-medium">
+                          Kehadiran terendah / sering absen
+                        </p>
+                      </div>
+                    </div>
+                    <span className="px-2.5 py-0.5 rounded-full bg-rose-100 text-rose-800 text-[10px] font-black uppercase tracking-wider">
+                      Perhatian
+                    </span>
+                  </div>
+
+                  {attendanceRankings.topJarang.length === 0 ? (
+                    <div className="py-5 text-center text-xs font-semibold text-emerald-700 bg-white/80 rounded-xl border border-rose-100/70">
+                      MasyaAllah, semua santri rajin masuk!
+                    </div>
+                  ) : (
+                    <div className="space-y-2">
+                      {attendanceRankings.topJarang.map((student, idx) => (
+                        <div
+                          key={student.id}
+                          className="flex items-center justify-between gap-3 bg-white/90 rounded-xl px-3 py-2.5 border border-rose-100/80 shadow-xs"
+                        >
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <span
+                              className={`w-6 h-6 rounded-full flex items-center justify-center text-[11px] font-black shrink-0 ${
+                                idx === 0
+                                  ? 'bg-rose-600 text-white'
+                                  : idx === 1
+                                    ? 'bg-rose-500/85 text-white'
+                                    : 'bg-rose-100 text-rose-800'
+                              }`}
+                            >
+                              {idx + 1}
+                            </span>
+                            <div className="min-w-0">
+                              <p className="text-xs font-extrabold text-slate-800 truncate">
+                                {student.name}
+                              </p>
+                              <p className="text-[11px] text-slate-500 font-semibold">
+                                {student.hadirCount}/{attendanceRankings.totalSessions} hadir
+                                {student.alfaCount > 0 ? ` • ${student.alfaCount} Alfa` : ''}
+                                {student.izinSakitCount > 0 ? ` • ${student.izinSakitCount} I/S` : ''}
+                              </p>
+                            </div>
+                          </div>
+                          <span className="px-2.5 py-1 rounded-full bg-rose-100 text-rose-800 text-[11px] font-black shrink-0">
+                            {student.rate}%
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+          </CardContent>
+        </Card>
+      )}
 
       {/* Daily Statistics Line Chart – scoped to teacher's class */}
       {teacherData?.className && (
