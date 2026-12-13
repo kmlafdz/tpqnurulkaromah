@@ -29,3 +29,12 @@ jni = "0.21"
 
 [profile.dev]
 strip = "symbols"
+
+[profile.release]
+strip = "symbols"
+opt-level = "s"
+codegen-units = 1
+
+[profile.release.build-override]
+opt-level = 0
+strip = "none"
