@@ -1,4 +1,5 @@
 import { useState, useEffect, useMemo, useRef } from 'react';
+import ModalPortal from '@/components/ModalPortal';
 import { useNavigate } from 'react-router-dom';
 import { useAuthStore } from '@/store/authStore';
 import { db } from '@/lib/firebase';
@@ -754,12 +755,13 @@ export default function ParentDashboard() {
 
       {/* ── System Notifications Modal ── */}
       {showNotifModal && (
+        <ModalPortal>
         <div
-          className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-end sm:items-center justify-center sm:p-4"
+          className="fixed inset-0 z-[999] bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4"
           onClick={() => setShowNotifModal(false)}
         >
           <div
-            className="bg-white w-full sm:max-w-md rounded-t-3xl sm:rounded-3xl max-h-[82vh] flex flex-col overflow-hidden shadow-2xl border border-slate-200"
+            className="bg-white w-full max-w-sm rounded-3xl max-h-[70vh] flex flex-col overflow-hidden shadow-2xl border border-slate-200"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="px-5 py-4 bg-gradient-to-r from-[#3B0D8C] to-[#5A29D6] text-white flex items-center justify-between">
@@ -826,6 +828,7 @@ export default function ParentDashboard() {
             </div>
           </div>
         </div>
+        </ModalPortal>
       )}
     </div>
   );

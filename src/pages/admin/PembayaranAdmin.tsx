@@ -38,6 +38,7 @@ import {
   Users
 } from '@/components/VadivamIcons';
 import { useAlertConfirm } from '@/components/AlertConfirm';
+import ModalPortal from '@/components/ModalPortal';
 import { useAuthStore } from '@/store/authStore';
 import { verifySubAccountCredentials } from '@/lib/authHelper';
 import { jsPDF } from 'jspdf';
@@ -1997,6 +1998,7 @@ export default function PembayaranAdmin() {
       )}
 
       {/* ── MODAL: STUDENT DETAILS & INLINE ARREARS (NEW PRESTIGE UX FEATURE) ── */}
+      <ModalPortal>
       {activeStudentDetail && (
         <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-[990] flex items-center justify-center p-4">
           <div className="bg-white rounded-3xl p-6 shadow-2xl max-w-4xl w-full border border-gray-100 animate-in fade-in zoom-in-95 duration-200 max-h-[90vh] overflow-y-auto">
@@ -2942,6 +2944,7 @@ export default function PembayaranAdmin() {
           </div>
         </div>
       )}
+      </ModalPortal>
 
     </div>
   );

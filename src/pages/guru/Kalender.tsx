@@ -1,4 +1,5 @@
 import { useState, useEffect, useMemo } from 'react';
+import ModalPortal from '@/components/ModalPortal';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -906,7 +907,8 @@ export default function KalenderGuru() {
 
       {/* ── STATUS UPDATE MODAL ────────────────────────────────────────── */}
       {selectedStudentForStatus && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
+        <ModalPortal>
+        <div className="fixed inset-0 z-[999] bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
           <div className="bg-white rounded-3xl p-6 relative max-w-sm w-full shadow-2xl animate-in fade-in zoom-in-95 duration-200 border border-purple-100">
             {/* Close button */}
             <button 
@@ -948,6 +950,7 @@ export default function KalenderGuru() {
             </div>
           </div>
         </div>
+        </ModalPortal>
       )}
 
     </div>

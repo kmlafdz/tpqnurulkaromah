@@ -26,6 +26,7 @@ import { db } from '@/lib/firebase';
 import { doc, getDoc, getDocs, setDoc, collection, query, where, onSnapshot, updateDoc, serverTimestamp } from 'firebase/firestore';
 import DailyStatsChart from '@/components/DailyStatsChart';
 import { useAlertConfirm } from '@/components/AlertConfirm';
+import ModalPortal from '@/components/ModalPortal';
 
 export default function GuruDashboard() {
   const { userData } = useAuthStore();
@@ -1286,6 +1287,7 @@ export default function GuruDashboard() {
       )}
       {/* ── Co-Teacher Confirmation Modal ── */}
       {showCoTeacherModal && classSessionData && (
+        <ModalPortal>
         <div className="fixed inset-0 z-[9999] flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
           <div className="bg-white rounded-3xl shadow-2xl border border-purple-100 max-w-sm w-full p-6 flex flex-col items-center animate-in fade-in zoom-in-95 duration-300">
             {/* Icon */}
@@ -1358,6 +1360,7 @@ export default function GuruDashboard() {
             </div>
           </div>
         </div>
+        </ModalPortal>
       )}
       </div>
     </div>

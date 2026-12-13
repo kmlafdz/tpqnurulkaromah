@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import ModalPortal from '@/components/ModalPortal';
 import { FileText, Loader2, Mail, Printer, X } from '@/components/VadivamIcons';
 import { Button } from '@/components/ui/button';
 import type { LetterDocument } from '@/lib/suratTypes';
@@ -60,7 +61,8 @@ export default function SuratPreviewModal({ letter, onClose }: SuratPreviewModal
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/70 backdrop-blur-sm p-3 md:p-6">
+    <ModalPortal>
+    <div className="fixed inset-0 z-[999] flex items-center justify-center bg-slate-900/70 backdrop-blur-sm p-3 md:p-6">
       <div className="bg-white rounded-2xl shadow-2xl w-full max-w-5xl h-[92vh] flex flex-col overflow-hidden border border-slate-200">
         <div className="flex flex-wrap items-center justify-between gap-3 px-4 md:px-6 py-3.5 bg-slate-50 border-b border-slate-200 shrink-0">
           <div className="flex items-center gap-3 min-w-0">
@@ -136,5 +138,6 @@ export default function SuratPreviewModal({ letter, onClose }: SuratPreviewModal
         </div>
       </div>
     </div>
+    </ModalPortal>
   );
 }

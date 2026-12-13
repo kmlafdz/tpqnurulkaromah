@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
+import ModalPortal from '@/components/ModalPortal';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardFooter, CardHeader, CardTitle } from '@/components/ui/card';
 import { ZoomIn, ZoomOut, Move, Check, X } from '@/components/VadivamIcons';
@@ -150,7 +151,8 @@ export default function ImageCropperLandscape({ imageSrc, onCrop, onCancel }: Im
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
+    <ModalPortal>
+    <div className="fixed inset-0 z-[999] bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
       <Card className="max-w-2xl w-full bg-white rounded-2xl shadow-2xl border-0 overflow-hidden">
         <CardHeader className="bg-[#5A29D6] text-white pb-4">
           <CardTitle className="text-xl font-bold flex items-center gap-2">
@@ -209,5 +211,6 @@ export default function ImageCropperLandscape({ imageSrc, onCrop, onCancel }: Im
         </CardFooter>
       </Card>
     </div>
+    </ModalPortal>
   );
 }

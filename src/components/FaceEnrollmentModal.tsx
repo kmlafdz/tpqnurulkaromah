@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef } from 'react';
+import ModalPortal from '@/components/ModalPortal';
 import { 
   X, Camera, CheckCircle2, AlertTriangle, Trash2, 
   RotateCcw, Sparkles, ShieldCheck, User, VideoOff,
@@ -518,7 +519,8 @@ export default function FaceEnrollmentModal({
   if (!isOpen || !student) return null;
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 overflow-y-auto animate-in fade-in duration-200">
+    <ModalPortal>
+    <div className="fixed inset-0 z-[999] bg-black/75 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 overflow-y-auto animate-in fade-in duration-200">
       <div className="bg-white rounded-3xl max-w-xl w-full shadow-2xl overflow-hidden flex flex-col my-auto border border-slate-100">
         
         {/* Header */}
@@ -793,5 +795,6 @@ export default function FaceEnrollmentModal({
 
       </div>
     </div>
+    </ModalPortal>
   );
 }

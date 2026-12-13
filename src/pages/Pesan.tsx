@@ -16,6 +16,7 @@ import { sendPushNotification } from '@/lib/pushSender';
 import { isNativeApp } from '@/lib/platform';
 import { useAuthStore, type UserRole } from '@/store/authStore';
 import { useAlertConfirm } from '@/components/AlertConfirm';
+import ModalPortal from '@/components/ModalPortal';
 import { compressQuestionImage } from '@/lib/examTypes';
 import {
   Copy,
@@ -983,13 +984,14 @@ export default function PesanPage() {
       </form>
 
       {/* Bubble Hold / Long-Press Action Popup */}
+      <ModalPortal>
       {actionMenuMsg && (() => {
         const isMine = actionMenuMsg.senderId === currentId;
         const allowEdit = canEditMessage(actionMenuMsg, currentId);
         const allowDelete = isMine || currentRole === 'admin';
         return (
           <div
-            className="fixed inset-0 z-[80] bg-slate-900/50 backdrop-blur-[2px] flex items-end sm:items-center justify-center p-3 sm:p-4"
+            className="fixed inset-0 z-[999] bg-slate-900/50 backdrop-blur-[2px] flex items-end sm:items-center justify-center p-3 sm:p-4"
             onClick={() => setActionMenuMsg(null)}
           >
             <div
@@ -1067,7 +1069,7 @@ export default function PesanPage() {
       {/* Lightbox Image Viewer */}
       {lightboxImage && (
         <div
-          className="fixed inset-0 z-50 bg-black/85 flex items-center justify-center p-4"
+          className="fixed inset-0 z-[999] bg-black/85 flex items-center justify-center p-4"
           onClick={() => setLightboxImage(null)}
         >
           <button
@@ -1085,6 +1087,7 @@ export default function PesanPage() {
           />
         </div>
       )}
+      </ModalPortal>
     </div>
   );
 }

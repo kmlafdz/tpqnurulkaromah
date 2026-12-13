@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import ModalPortal from '@/components/ModalPortal';
 import {
   collection,
   deleteDoc,
@@ -127,7 +128,8 @@ export default function StudentNotesModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4">
+    <ModalPortal>
+    <div className="fixed inset-0 z-[999] bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4">
       <div className="bg-white rounded-3xl w-full max-w-xl max-h-[90vh] flex flex-col overflow-hidden shadow-2xl border border-slate-200">
         <div className="px-5 py-4 bg-gradient-to-r from-[#2E0B85] to-[#5A29D6] text-white flex items-center justify-between">
           <div className="flex items-center gap-3 min-w-0">
@@ -257,5 +259,6 @@ export default function StudentNotesModal({
         </div>
       </div>
     </div>
+    </ModalPortal>
   );
 }

@@ -285,7 +285,7 @@ export default function ParentLayout() {
       }
       return;
     }
-    if (userData.role !== 'parent') { navigate('/login', { replace: true }); return; }
+    if (userData.role !== 'parent') { navigate(getHomePathForRole(userData.role), { replace: true }); return; }
 
     if (!isProfileComplete && location.pathname !== '/orang-tua/profil') {
       navigate('/orang-tua/profil', { replace: true, state: { forceEdit: true } });
@@ -440,19 +440,21 @@ export default function ParentLayout() {
               animate={{ x: 0 }}
               exit={{ x: '100%' }}
               transition={{ duration: 0.28, ease: [0.32, 0.72, 0, 1] }}
-              className="fixed inset-0 md:left-64 z-50 bg-gray-50 overflow-y-auto overflow-x-hidden no-scrollbar shadow-2xl will-change-transform"
+              className="fixed inset-0 md:left-64 z-50 bg-gray-50 flex flex-col overflow-hidden shadow-2xl will-change-transform"
             >
-              {location.pathname === '/orang-tua/rapot' ? (
-                <ParentRapot />
-              ) : location.pathname === '/orang-tua/materi' ? (
-                <ParentMateri />
-              ) : location.pathname === '/orang-tua/statistik' ? (
-                <ParentStatistik />
-              ) : location.pathname === '/orang-tua/pembayaran' ? (
-                <ParentPembayaran />
-              ) : (
-                <Outlet />
-              )}
+              <div className="flex-1 overflow-y-auto overflow-x-hidden no-scrollbar">
+                {location.pathname === '/orang-tua/rapot' ? (
+                  <ParentRapot />
+                ) : location.pathname === '/orang-tua/materi' ? (
+                  <ParentMateri />
+                ) : location.pathname === '/orang-tua/statistik' ? (
+                  <ParentStatistik />
+                ) : location.pathname === '/orang-tua/pembayaran' ? (
+                  <ParentPembayaran />
+                ) : (
+                  <Outlet />
+                )}
+              </div>
             </motion.div>
           )}
         </AnimatePresence>

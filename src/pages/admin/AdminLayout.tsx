@@ -273,7 +273,7 @@ export default function AdminLayout() {
       return;
     }
     if (userData.role !== 'admin') {
-      navigate('/login', { replace: true });
+      navigate(getHomePathForRole(userData.role), { replace: true });
       return;
     }
   }, [userData, navigate, isHydrated, location.pathname]);
@@ -448,9 +448,9 @@ export default function AdminLayout() {
                 animate={{ x: 0 }}
                 exit={{ x: '100%' }}
                 transition={{ duration: 0.28, ease: [0.32, 0.72, 0, 1] }}
-                className="fixed inset-0 z-50 bg-gray-50 overflow-y-auto overflow-x-hidden no-scrollbar shadow-2xl will-change-transform"
+                className="fixed inset-0 z-50 bg-gray-50 flex flex-col overflow-hidden shadow-2xl will-change-transform"
               >
-                <div className="sticky top-0 z-30 bg-gradient-to-r from-[#2E0B85] via-[#4A1BA8] to-[#5A29D6] text-white px-4 pt-notch pb-3.5 flex items-center gap-3 shadow-md">
+                <div className="shrink-0 z-30 bg-gradient-to-r from-[#2E0B85] via-[#4A1BA8] to-[#5A29D6] text-white px-4 pt-notch pb-3.5 flex items-center gap-3 shadow-md">
                   <button
                     type="button"
                     onClick={() => navigate('/admin')}
@@ -466,7 +466,7 @@ export default function AdminLayout() {
                     <h1 className="text-sm font-black text-white truncate mt-0.5">{subpageTitle}</h1>
                   </div>
                 </div>
-                <div className="p-4 pb-10">
+                <div className="flex-1 overflow-y-auto overflow-x-hidden no-scrollbar p-4 pb-10">
                   <FrozenOutlet />
                 </div>
               </motion.div>
@@ -475,15 +475,9 @@ export default function AdminLayout() {
         </main>
       ) : (
         <main className="flex-1 overflow-y-auto overflow-x-hidden no-scrollbar md:p-8">
-          <motion.div
-            key={location.pathname}
-            initial={{ opacity: 0, x: 24 }}
-            animate={{ opacity: 1, x: 0 }}
-            transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
-            className={location.pathname === '/admin/pesan' ? 'h-full' : ''}
-          >
+          <div className={location.pathname === '/admin/pesan' ? 'h-full' : ''}>
             <Outlet />
-          </motion.div>
+          </div>
         </main>
       )}
 

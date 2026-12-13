@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import ModalPortal from '@/components/ModalPortal';
 import { getKopHeaderFromTemplate } from '@/lib/examExporter';
 type KopHeaderData = Awaited<ReturnType<typeof getKopHeaderFromTemplate>>;
 import {
@@ -66,7 +67,8 @@ export default function MaterialDocumentModal({ item, onClose }: MaterialDocumen
   };
 
   return (
-    <div className="fixed inset-0 z-[70] bg-slate-900/70 backdrop-blur-sm flex items-stretch sm:items-center justify-center p-0 sm:p-4">
+    <ModalPortal>
+    <div className="fixed inset-0 z-[999] bg-slate-900/70 backdrop-blur-sm flex items-stretch sm:items-center justify-center p-0 sm:p-4">
       <div className="bg-slate-100 rounded-none sm:rounded-3xl w-full max-w-4xl h-full sm:h-auto sm:max-h-[92vh] flex flex-col overflow-hidden shadow-2xl border-0 sm:border sm:border-slate-200">
         {/* Top Action Bar */}
         <div className="px-4 sm:px-5 pt-notch pb-3 sm:py-3 bg-white border-b border-slate-200 flex flex-wrap items-center justify-between gap-2 shrink-0">
@@ -182,5 +184,6 @@ export default function MaterialDocumentModal({ item, onClose }: MaterialDocumen
         </div>
       </div>
     </div>
+    </ModalPortal>
   );
 }

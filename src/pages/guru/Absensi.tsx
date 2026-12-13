@@ -143,16 +143,19 @@ export default function AbsensiGuru() {
 
   // ── 1. Fetch Teacher ──────────────────────────────────────────────────────
   useEffect(() => {
-    if (!userData?.username) return;
+    if (!userData?.username || userData.role !== 'teacher') return;
+    let cancelled = false;
     const fetch = async () => {
       try {
         const snap = await getDoc(doc(db, 'teachers', userData.username));
+        if (cancelled) return;
         if (snap.exists()) setTeacherData(snap.data());
         else { await showAlert('Kesalahan', 'Profil guru tidak ditemukan.', 'error'); navigate('/login'); }
       } catch (e) { console.error(e); }
-      finally { setLoading(false); }
+      finally { if (!cancelled) setLoading(false); }
     };
     fetch();
+    return () => { cancelled = true; };
   }, [userData, navigate]);
 
   // Set selectedClassId initially once teacherData is loaded
