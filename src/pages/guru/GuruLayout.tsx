@@ -435,7 +435,7 @@ export default function GuruLayout() {
           onTouchStart={handleTouchStart}
           onTouchMove={handleTouchMove}
           onTouchEnd={handleTouchEnd}
-          className="flex-1 overflow-hidden h-[calc(100dvh-66px)] relative"
+          className="flex-none w-full overflow-hidden h-[calc(100dvh-66px)] relative"
         >
           {/* Unified 5-tab swipe track keeps all 5 primary Guru tabs mounted simultaneously */}
           <motion.div

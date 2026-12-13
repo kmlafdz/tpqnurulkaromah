@@ -287,7 +287,9 @@ export default function PesanPage() {
     }
 
     if (messages.length > prevMsgCountRef.current) {
-      messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+      // Scroll ONLY the vertical message container — never scrollIntoView(), which horizontally
+      // hijacks the 500%-wide swipe track when PesanPage is mounted off-screen!
+      container.scrollTo({ top: container.scrollHeight, behavior: 'smooth' });
     }
     prevMsgCountRef.current = messages.length;
   }, [loading, messages.length]);
@@ -380,8 +382,10 @@ export default function PesanPage() {
 
   const scrollToMessage = (targetId: string) => {
     const el = document.getElementById(`chat-msg-${targetId}`);
-    if (el) {
-      el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    const container = scrollContainerRef.current;
+    if (el && container) {
+      const targetTop = Math.max(0, el.offsetTop - container.clientHeight / 2 + el.clientHeight / 2);
+      container.scrollTo({ top: targetTop, behavior: 'smooth' });
       el.classList.add('ring-2', 'ring-amber-400', 'rounded-2xl');
       setTimeout(() => {
         el.classList.remove('ring-2', 'ring-amber-400', 'rounded-2xl');

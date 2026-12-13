@@ -113,6 +113,9 @@ class MainActivity : TauriActivity() {
       blockNetworkLoads = false
       domStorageEnabled = true
       mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
+      setSupportZoom(false)
+      builtInZoomControls = false
+      displayZoomControls = false
     }
     CookieManager.getInstance().setAcceptThirdPartyCookies(webView, true)
 

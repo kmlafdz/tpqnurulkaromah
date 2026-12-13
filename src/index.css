@@ -81,6 +81,7 @@
 
 html.native-app {
   --safe-top: max(env(safe-area-inset-top, 0px), 36px);
+  touch-action: pan-x pan-y;
 }
 
 /* Native Android app: prevent browser-like text selection/callout except in inputs & editors */
