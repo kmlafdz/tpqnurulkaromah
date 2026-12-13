@@ -1,5 +1,5 @@
 import React from 'react';
-import { Outlet, NavLink, useNavigate, useLocation } from 'react-router-dom';
+import { Outlet, useOutlet, NavLink, useNavigate, useLocation } from 'react-router-dom';
 import { AnimatePresence, motion } from 'framer-motion';
 import { useAuthStore } from '@/store/authStore';
 import { isNativeApp } from '@/lib/platform';
@@ -26,6 +26,7 @@ import { autoCloseExpiredSessions } from '@/lib/sessionHelper';
 import { findRunningExamPeriod, type ExamPeriod } from '@/lib/examTypes';
 import { useRequireFirebaseAuth, getHomePathForRole } from '@/lib/authHelper';
 import AccountSwitcher from '@/components/AccountSwitcher';
+import GuruDashboard from './GuruDashboard';
 
 const GURU_PRIMARY_PATHS = new Set([
   '/guru',
@@ -44,11 +45,32 @@ const GURU_SUBPAGE_TITLES: Record<string, string> = {
   '/guru/rekap': 'Rekap Absensi',
 };
 
+function FrozenOutlet() {
+  const outlet = useOutlet();
+  const [frozen] = React.useState(outlet);
+  return frozen;
+}
+
+function useIsMobile() {
+  const [isMobile, setIsMobile] = React.useState(() =>
+    typeof window !== 'undefined' ? window.innerWidth < 768 : false
+  );
+  React.useEffect(() => {
+    const mq = window.matchMedia('(max-width: 767px)');
+    const onChange = (e: MediaQueryListEvent) => setIsMobile(e.matches);
+    setIsMobile(mq.matches);
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
+  }, []);
+  return isMobile;
+}
+
 export default function GuruLayout() {
   const { userData, logout, isHydrated } = useAuthStore();
   const { showConfirm } = useAlertConfirm();
   const navigate = useNavigate();
   const location = useLocation();
+  const isMobile = useIsMobile();
   const [teacherProfile, setTeacherProfile] = React.useState<{ name: string; photoUrl?: string } | null>(null);
   const [isExamPeriodActive, setIsExamPeriodActive] = React.useState<boolean>(false);
   const [unreadMessages, setUnreadMessages] = React.useState<number>(0);
@@ -175,9 +197,13 @@ export default function GuruLayout() {
     { name: 'Profil', path: '/guru/profil', icon: UserCircle, exact: false, badge: 0 },
   ];
 
-  const isMobileSubpage = !GURU_PRIMARY_PATHS.has(location.pathname);
+  const isMobileSubpage = isMobile && !GURU_PRIMARY_PATHS.has(location.pathname);
   const subpageTitle = GURU_SUBPAGE_TITLES[location.pathname] || 'Menu Guru';
-  const isFullBleedMobile = location.pathname === '/guru' || location.pathname === '/guru/pesan';
+  const isFullBleedMobile =
+    location.pathname === '/guru' ||
+    location.pathname === '/guru/pesan' ||
+    location.pathname === '/guru/profil' ||
+    isMobileSubpage;
 
   return (
     <div className="h-dvh bg-gray-50 flex flex-col md:flex-row overflow-hidden relative">
@@ -263,63 +289,74 @@ export default function GuruLayout() {
       {/* Main Content */}
       <main
         className={`flex-1 overflow-y-auto overflow-x-hidden no-scrollbar md:p-8 ${
-          isMobileSubpage
-            ? 'p-0'
-            : isFullBleedMobile
-              ? location.pathname === '/guru/pesan'
-                ? 'p-0 h-[calc(100dvh-66px)] md:h-dvh overflow-hidden'
-                : 'p-0 pb-[74px] md:pb-8'
-              : 'p-4 pt-[calc(var(--safe-top,env(safe-area-inset-top,0px))+16px)] pb-24 md:pb-8'
+          isFullBleedMobile
+            ? location.pathname === '/guru/pesan'
+              ? 'p-0 h-[calc(100dvh-66px)] md:h-dvh overflow-hidden'
+              : 'p-0 pb-[74px] md:pb-8'
+            : 'p-4 pt-[calc(var(--safe-top,env(safe-area-inset-top,0px))+16px)] pb-24 md:pb-8'
         }`}
       >
-        <AnimatePresence mode="wait" initial={false}>
-          {isMobileSubpage ? (
-            <motion.div
-              key={location.pathname}
-              initial={{ x: '100%' }}
-              animate={{ x: 0 }}
-              exit={{ x: '100%' }}
-              transition={{ duration: 0.26, ease: [0.32, 0.72, 0, 1] }}
-              className="min-h-full bg-gray-50 md:bg-transparent will-change-transform"
-            >
-              {/* Mobile-only Fullscreen Subpage Top Bar with Back Button */}
-              <div className="md:hidden sticky top-0 z-30 bg-gradient-to-r from-[#2E0B85] via-[#4A1BA8] to-[#5A29D6] text-white px-4 pt-notch pb-3.5 flex items-center gap-3 shadow-md">
-                <button
-                  type="button"
-                  onClick={() => navigate('/guru')}
-                  className="w-9 h-9 rounded-xl bg-white/15 hover:bg-white/25 flex items-center justify-center text-white transition-colors cursor-pointer shrink-0 active:scale-95"
-                  aria-label="Kembali ke Beranda"
-                >
-                  <ArrowLeft className="w-5 h-5" />
-                </button>
-                <div className="min-w-0 flex-1">
-                  <p className="text-[10px] font-bold uppercase tracking-wider text-purple-200 leading-none">
-                    Portal Guru
-                  </p>
-                  <h1 className="text-sm font-black text-white truncate mt-0.5">{subpageTitle}</h1>
-                </div>
-              </div>
-              <div className="p-4 pb-10 md:p-0">
+        {isMobile ? (
+          <>
+            {/* Base layer stays mounted underneath so subpages slide OVER Beranda (no white flash) */}
+            {location.pathname === '/guru' || isMobileSubpage ? (
+              <GuruDashboard />
+            ) : (
+              <div className={location.pathname === '/guru/pesan' ? 'h-full' : ''}>
                 <Outlet />
               </div>
-            </motion.div>
-          ) : (
-            <motion.div
-              key={location.pathname}
-              initial={{ opacity: 0, x: 24 }}
-              animate={{ opacity: 1, x: 0 }}
-              transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
-              className={location.pathname === '/guru/pesan' ? 'h-full' : ''}
-            >
-              <Outlet />
-            </motion.div>
-          )}
-        </AnimatePresence>
+            )}
+
+            {/* Fullscreen Subpage Overlay slides smoothly IN over Beranda and OUT revealing Beranda */}
+            <AnimatePresence initial={false}>
+              {isMobileSubpage && (
+                <motion.div
+                  key={location.pathname}
+                  initial={{ x: '100%' }}
+                  animate={{ x: 0 }}
+                  exit={{ x: '100%' }}
+                  transition={{ duration: 0.28, ease: [0.32, 0.72, 0, 1] }}
+                  className="fixed inset-0 z-50 bg-gray-50 overflow-y-auto overflow-x-hidden no-scrollbar shadow-2xl will-change-transform"
+                >
+                  <div className="sticky top-0 z-30 bg-gradient-to-r from-[#2E0B85] via-[#4A1BA8] to-[#5A29D6] text-white px-4 pt-notch pb-3.5 flex items-center gap-3 shadow-md">
+                    <button
+                      type="button"
+                      onClick={() => navigate('/guru')}
+                      className="w-9 h-9 rounded-xl bg-white/15 hover:bg-white/25 flex items-center justify-center text-white transition-colors cursor-pointer shrink-0 active:scale-95"
+                      aria-label="Kembali ke Beranda"
+                    >
+                      <ArrowLeft className="w-5 h-5" />
+                    </button>
+                    <div className="min-w-0 flex-1">
+                      <p className="text-[10px] font-bold uppercase tracking-wider text-purple-200 leading-none">
+                        Portal Guru
+                      </p>
+                      <h1 className="text-sm font-black text-white truncate mt-0.5">{subpageTitle}</h1>
+                    </div>
+                  </div>
+                  <div className="p-4 pb-10">
+                    <FrozenOutlet />
+                  </div>
+                </motion.div>
+              )}
+            </AnimatePresence>
+          </>
+        ) : (
+          <motion.div
+            key={location.pathname}
+            initial={{ opacity: 0, x: 24 }}
+            animate={{ opacity: 1, x: 0 }}
+            transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+            className={location.pathname === '/guru/pesan' ? 'h-full' : ''}
+          >
+            <Outlet />
+          </motion.div>
+        )}
       </main>
 
       {/* Mobile Bottom Navigation (persis seperti Wali Santri, tersembunyi di sub-halaman fullscreen) */}
       {!isMobileSubpage && (
-        <nav className="md:hidden fixed bottom-0 inset-x-0 z-50 bg-white/95 backdrop-blur-md border-t border-gray-100 shadow-2xl">
+        <nav className="md:hidden fixed bottom-0 inset-x-0 z-40 bg-white/95 backdrop-blur-md border-t border-gray-100 shadow-2xl">
           <div className="flex items-stretch justify-around">
             {mobileBottomNav.map((item) => (
               <NavLink
