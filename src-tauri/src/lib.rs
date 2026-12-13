@@ -9,6 +9,16 @@ static PENDING_OPEN_ROUTE: OnceLock<Mutex<Option<String>>> = OnceLock::new();
 #[cfg(target_os = "android")]
 static ANDROID_JVM: OnceLock<jni::JavaVM> = OnceLock::new();
 
+#[cfg(target_os = "android")]
+static BRIDGE_CLASS: OnceLock<jni::objects::GlobalRef> = OnceLock::new();
+
+#[cfg(target_os = "android")]
+fn clear_jni_exception(env: &mut jni::JNIEnv) {
+  if env.exception_check().unwrap_or(false) {
+    let _ = env.exception_clear();
+  }
+}
+
 #[tauri::command]
 fn get_fcm_token() -> Option<String> {
   LATEST_FCM_TOKEN
@@ -49,7 +59,7 @@ fn set_chat_user_context(
 ) {
   #[cfg(target_os = "android")]
   {
-    if let Some(jvm) = ANDROID_JVM.get() {
+    if let (Some(jvm), Some(bridge_cls)) = (ANDROID_JVM.get(), BRIDGE_CLASS.get()) {
       if let Ok(mut env) = jvm.attach_current_thread() {
         if let (Ok(j_id), Ok(j_name), Ok(j_role), Ok(j_class), Ok(j_url), Ok(j_sec)) = (
           env.new_string(&sender_id),
@@ -59,8 +69,9 @@ fn set_chat_user_context(
           env.new_string(&relay_url),
           env.new_string(&relay_secret),
         ) {
+          let cls: &jni::objects::JClass = bridge_cls.as_obj().into();
           let _ = env.call_static_method(
-            "com/tpq/nurulkaromah/TpqFcmBridge",
+            cls,
             "setChatUserContext",
             "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V",
             &[
@@ -72,6 +83,7 @@ fn set_chat_user_context(
               jni::objects::JValue::Object(&j_sec),
             ],
           );
+          clear_jni_exception(&mut env);
         }
       }
     }
@@ -86,15 +98,17 @@ fn set_chat_user_context(
 fn show_local_notification(title: String, body: String) {
   #[cfg(target_os = "android")]
   {
-    if let Some(jvm) = ANDROID_JVM.get() {
+    if let (Some(jvm), Some(bridge_cls)) = (ANDROID_JVM.get(), BRIDGE_CLASS.get()) {
       if let Ok(mut env) = jvm.attach_current_thread() {
         if let (Ok(j_title), Ok(j_body)) = (env.new_string(&title), env.new_string(&body)) {
+          let cls: &jni::objects::JClass = bridge_cls.as_obj().into();
           let _ = env.call_static_method(
-            "com/tpq/nurulkaromah/TpqFcmBridge",
+            cls,
             "showLocalNotification",
             "(Ljava/lang/String;Ljava/lang/String;)V",
             &[jni::objects::JValue::Object(&j_title), jni::objects::JValue::Object(&j_body)],
           );
+          clear_jni_exception(&mut env);
         }
       }
     }
@@ -109,15 +123,17 @@ fn show_local_notification(title: String, body: String) {
 fn show_chat_notification(sender: String, body: String) {
   #[cfg(target_os = "android")]
   {
-    if let Some(jvm) = ANDROID_JVM.get() {
+    if let (Some(jvm), Some(bridge_cls)) = (ANDROID_JVM.get(), BRIDGE_CLASS.get()) {
       if let Ok(mut env) = jvm.attach_current_thread() {
         if let (Ok(j_sender), Ok(j_body)) = (env.new_string(&sender), env.new_string(&body)) {
+          let cls: &jni::objects::JClass = bridge_cls.as_obj().into();
           let _ = env.call_static_method(
-            "com/tpq/nurulkaromah/TpqFcmBridge",
+            cls,
             "showChatNotificationFromRust",
             "(Ljava/lang/String;Ljava/lang/String;)V",
             &[jni::objects::JValue::Object(&j_sender), jni::objects::JValue::Object(&j_body)],
           );
+          clear_jni_exception(&mut env);
         }
       }
     }
@@ -132,14 +148,16 @@ fn show_chat_notification(sender: String, body: String) {
 fn clear_chat_notifications() {
   #[cfg(target_os = "android")]
   {
-    if let Some(jvm) = ANDROID_JVM.get() {
+    if let (Some(jvm), Some(bridge_cls)) = (ANDROID_JVM.get(), BRIDGE_CLASS.get()) {
       if let Ok(mut env) = jvm.attach_current_thread() {
+        let cls: &jni::objects::JClass = bridge_cls.as_obj().into();
         let _ = env.call_static_method(
-          "com/tpq/nurulkaromah/TpqFcmBridge",
+          cls,
           "clearChatNotifications",
           "()V",
           &[],
         );
+        clear_jni_exception(&mut env);
       }
     }
   }
@@ -149,15 +167,16 @@ fn clear_chat_notifications() {
 fn save_file_to_downloads(file_name: String, mime_type: String, base64_data: String) -> bool {
   #[cfg(target_os = "android")]
   {
-    if let Some(jvm) = ANDROID_JVM.get() {
+    if let (Some(jvm), Some(bridge_cls)) = (ANDROID_JVM.get(), BRIDGE_CLASS.get()) {
       if let Ok(mut env) = jvm.attach_current_thread() {
         if let (Ok(j_name), Ok(j_mime), Ok(j_data)) = (
           env.new_string(&file_name),
           env.new_string(&mime_type),
           env.new_string(&base64_data),
         ) {
-          if let Ok(res) = env.call_static_method(
-            "com/tpq/nurulkaromah/TpqFcmBridge",
+          let cls: &jni::objects::JClass = bridge_cls.as_obj().into();
+          let res = env.call_static_method(
+            cls,
             "saveFileToDownloads",
             "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Z",
             &[
@@ -165,8 +184,10 @@ fn save_file_to_downloads(file_name: String, mime_type: String, base64_data: Str
               jni::objects::JValue::Object(&j_mime),
               jni::objects::JValue::Object(&j_data),
             ],
-          ) {
-            return res.z().unwrap_or(false);
+          );
+          clear_jni_exception(&mut env);
+          if let Ok(val) = res {
+            return val.z().unwrap_or(false);
           }
         }
       }
@@ -184,10 +205,13 @@ fn save_file_to_downloads(file_name: String, mime_type: String, base64_data: Str
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_com_tpq_nurulkaromah_TpqFcmBridge_nativeInitBridge(
   env: jni::JNIEnv,
-  _class: jni::objects::JClass,
+  class: jni::objects::JClass,
 ) {
   if let Ok(vm) = env.get_java_vm() {
     let _ = ANDROID_JVM.set(vm);
+  }
+  if let Ok(global_cls) = env.new_global_ref(&class) {
+    let _ = BRIDGE_CLASS.set(global_cls);
   }
 }
 
