@@ -652,11 +652,17 @@ export default function PesanPage() {
         )}
       </header>
 
-      {/* Scrollable Messages Stream */}
-      <div
-        ref={scrollContainerRef}
-        className="flex-1 overflow-y-auto px-3 sm:px-6 py-4 space-y-2.5 no-scrollbar"
-      >
+      {/* Scrollable Messages Stream with Chat Wallpaper */}
+      <div className="relative flex-1 overflow-hidden flex flex-col">
+        <div
+          className="absolute inset-0 bg-cover bg-center pointer-events-none"
+          style={{ backgroundImage: "url('/images/bg_chat.jpeg')" }}
+        />
+        <div className="absolute inset-0 bg-[#F1F0F7]/45 pointer-events-none" />
+        <div
+          ref={scrollContainerRef}
+          className="relative z-10 flex-1 overflow-y-auto px-3 sm:px-6 py-4 space-y-2.5 no-scrollbar"
+        >
         {loading ? (
           <div className="h-full flex flex-col items-center justify-center text-slate-400 gap-2">
             <Loader2 className="w-7 h-7 animate-spin text-[#5A29D6]" />
@@ -796,6 +802,7 @@ export default function PesanPage() {
           })
         )}
         <div ref={messagesEndRef} />
+        </div>
       </div>
 
       {/* Autocomplete Popup for @Tag Wali Santri & /Command (Admin & Guru) */}
