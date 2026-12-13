@@ -6,6 +6,7 @@ import android.app.PendingIntent
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.os.Handler
@@ -16,16 +17,19 @@ import android.widget.Toast
 import androidx.core.app.NotificationCompat
 import androidx.core.app.Person
 import androidx.core.app.RemoteInput
+import androidx.core.content.FileProvider
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
+import java.io.OutputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
+import java.util.concurrent.atomic.AtomicInteger
 
 object TpqFcmBridge {
     private const val PREFS_NAME = "tpq_fcm_prefs"
@@ -42,6 +46,9 @@ object TpqFcmBridge {
 
     const val KEY_TEXT_REPLY = "key_text_reply"
     const val CHAT_NOTIFICATION_ID = 7701
+    private const val DOWNLOAD_CHANNEL_ID = "tpq_download_channel"
+    private const val DOWNLOAD_CHANNEL_NAME = "Unduhan Dokumen"
+    private val downloadNotifCounter = AtomicInteger(8800)
 
     @Volatile
     private var appContext: Context? = null
@@ -462,45 +469,263 @@ object TpqFcmBridge {
         manager.cancel(CHAT_NOTIFICATION_ID)
     }
 
+    private fun ensureDownloadChannel(context: Context): NotificationManager {
+        val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val channel = NotificationChannel(
+                DOWNLOAD_CHANNEL_ID,
+                DOWNLOAD_CHANNEL_NAME,
+                NotificationManager.IMPORTANCE_LOW
+            ).apply {
+                description = "Progres pengunduhan dokumen TPQ Nurul Karomah"
+                setSound(null, null)
+                enableVibration(false)
+            }
+            manager.createNotificationChannel(channel)
+        }
+        return manager
+    }
+
+    private fun buildOpenFilePendingIntent(
+        context: Context,
+        uri: Uri,
+        mimeType: String,
+        reqCode: Int
+    ): PendingIntent {
+        val viewIntent = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(uri, mimeType.ifBlank { "*/*" })
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        } else {
+            PendingIntent.FLAG_UPDATE_CURRENT
+        }
+        return PendingIntent.getActivity(context, reqCode, viewIntent, flags)
+    }
+
+    private fun postDownloadProgress(
+        manager: NotificationManager,
+        context: Context,
+        notifId: Int,
+        fileName: String,
+        progress: Int,
+        indeterminate: Boolean
+    ) {
+        val notification = NotificationCompat.Builder(context, DOWNLOAD_CHANNEL_ID)
+            .setSmallIcon(android.R.drawable.stat_sys_download)
+            .setContentTitle("Mengunduh Dokumen")
+            .setContentText(if (indeterminate) fileName else "$fileName ($progress%)")
+            .setProgress(100, progress.coerceIn(0, 100), indeterminate)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setSilent(true)
+            .setCategory(NotificationCompat.CATEGORY_PROGRESS)
+            .build()
+        manager.notify(notifId, notification)
+    }
+
+    private fun postDownloadComplete(
+        context: Context,
+        notifId: Int,
+        fileName: String,
+        savedUri: Uri?,
+        mimeType: String
+    ) {
+        val manager = ensureChannel(context)
+        val builder = NotificationCompat.Builder(context, TpqFirebaseMessagingService.CHANNEL_ID)
+            .setSmallIcon(android.R.drawable.stat_sys_download_done)
+            .setContentTitle("Unduhan Selesai")
+            .setContentText("$fileName — Ketuk untuk membuka")
+            .setProgress(0, 0, false)
+            .setOngoing(false)
+            .setAutoCancel(true)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setCategory(NotificationCompat.CATEGORY_STATUS)
+        if (savedUri != null) {
+            builder.setContentIntent(buildOpenFilePendingIntent(context, savedUri, mimeType, notifId))
+        }
+        manager.notify(notifId, builder.build())
+    }
+
+    private fun postDownloadFailed(
+        context: Context,
+        notifId: Int,
+        fileName: String,
+        reason: String
+    ) {
+        val manager = ensureChannel(context)
+        val notification = NotificationCompat.Builder(context, TpqFirebaseMessagingService.CHANNEL_ID)
+            .setSmallIcon(android.R.drawable.stat_notify_error)
+            .setContentTitle("Unduhan Gagal")
+            .setContentText("$fileName ($reason)")
+            .setProgress(0, 0, false)
+            .setOngoing(false)
+            .setAutoCancel(true)
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .build()
+        manager.notify(notifId, notification)
+    }
+
+    private fun openDownloadOutput(
+        context: Context,
+        safeName: String,
+        resolvedMime: String
+    ): Pair<OutputStream, Uri?>? {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val values = ContentValues().apply {
+                put(MediaStore.Downloads.DISPLAY_NAME, safeName)
+                put(MediaStore.Downloads.MIME_TYPE, resolvedMime)
+                put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)
+            }
+            val uri = context.contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+                ?: return null
+            val out = context.contentResolver.openOutputStream(uri) ?: return null
+            Pair(out, uri)
+        } else {
+            val dir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+            if (!dir.exists()) dir.mkdirs()
+            val outFile = File(dir, safeName)
+            val uri = try {
+                FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", outFile)
+            } catch (_: Throwable) {
+                Uri.fromFile(outFile)
+            }
+            Pair(FileOutputStream(outFile), uri)
+        }
+    }
+
     @JvmStatic
     fun saveFileToDownloads(fileName: String, mimeType: String, base64Data: String): Boolean {
         val ctx = appContext ?: return false
+        val safeName = fileName.ifBlank { "dokumen_tpq_${System.currentTimeMillis()}" }
+        val resolvedMime = mimeType.ifBlank { "application/octet-stream" }
+        val notifId = downloadNotifCounter.incrementAndGet()
+        val dlManager = ensureDownloadChannel(ctx)
+
         return try {
+            postDownloadProgress(dlManager, ctx, notifId, safeName, 5, false)
+
             val cleanBase64 = if (base64Data.contains(",")) {
                 base64Data.substringAfter(",")
             } else {
                 base64Data
             }
             val bytes = Base64.decode(cleanBase64, Base64.DEFAULT)
-            val safeName = fileName.ifBlank { "dokumen_tpq_${System.currentTimeMillis()}" }
+            postDownloadProgress(dlManager, ctx, notifId, safeName, 25, false)
 
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                val values = ContentValues().apply {
-                    put(MediaStore.Downloads.DISPLAY_NAME, safeName)
-                    put(MediaStore.Downloads.MIME_TYPE, mimeType.ifBlank { "application/octet-stream" })
-                    put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)
+            val pair = openDownloadOutput(ctx, safeName, resolvedMime)
+                ?: throw IllegalStateException("Tidak dapat membuat file di folder Download")
+            val (outStream, savedUri) = pair
+
+            outStream.use { out ->
+                val total = bytes.size.coerceAtLeast(1)
+                val chunkSize = 16 * 1024
+                var written = 0
+                var lastPct = 25
+                while (written < bytes.size) {
+                    val len = minOf(chunkSize, bytes.size - written)
+                    out.write(bytes, written, len)
+                    written += len
+                    val pct = 25 + ((written.toLong() * 75L) / total.toLong()).toInt()
+                    if (pct - lastPct >= 10 || written >= bytes.size) {
+                        lastPct = pct
+                        postDownloadProgress(dlManager, ctx, notifId, safeName, pct, false)
+                    }
                 }
-                val uri = ctx.contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
-                    ?: return false
-                ctx.contentResolver.openOutputStream(uri)?.use { out ->
-                    out.write(bytes)
-                }
-            } else {
-                val dir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
-                if (!dir.exists()) dir.mkdirs()
-                val outFile = File(dir, safeName)
-                FileOutputStream(outFile).use { out ->
-                    out.write(bytes)
-                }
+                out.flush()
             }
 
+            postDownloadComplete(ctx, notifId, safeName, savedUri, resolvedMime)
             Handler(Looper.getMainLooper()).post {
-                Toast.makeText(ctx, "Berhasil disimpan ke Download: $safeName", Toast.LENGTH_LONG).show()
+                Toast.makeText(ctx, "Berhasil diunduh ke Download: $safeName", Toast.LENGTH_LONG).show()
             }
             true
         } catch (e: Throwable) {
+            postDownloadFailed(ctx, notifId, safeName, e.message ?: "Kesalahan penyimpanan")
             Handler(Looper.getMainLooper()).post {
-                Toast.makeText(ctx, "Gagal menyimpan file: ${e.message}", Toast.LENGTH_LONG).show()
+                Toast.makeText(ctx, "Gagal mengunduh file: ${e.message}", Toast.LENGTH_LONG).show()
+            }
+            false
+        }
+    }
+
+    @JvmStatic
+    fun downloadUrlToDownloads(urlStr: String, fileName: String, mimeType: String): Boolean {
+        val ctx = appContext ?: return false
+        val safeName = fileName.ifBlank {
+            val guessed = Uri.parse(urlStr).lastPathSegment?.substringAfterLast('/')
+            if (!guessed.isNullOrBlank()) guessed else "dokumen_tpq_${System.currentTimeMillis()}"
+        }
+        val notifId = downloadNotifCounter.incrementAndGet()
+        val dlManager = ensureDownloadChannel(ctx)
+
+        return try {
+            postDownloadProgress(dlManager, ctx, notifId, safeName, 0, true)
+
+            val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"
+                instanceFollowRedirects = true
+                connectTimeout = 15000
+                readTimeout = 30000
+            }
+            val code = conn.responseCode
+            if (code !in 200..299) {
+                conn.disconnect()
+                throw IllegalStateException("HTTP $code")
+            }
+
+            val resolvedMime = mimeType.ifBlank {
+                conn.contentType?.substringBefore(';')?.trim().orEmpty().ifBlank { "application/octet-stream" }
+            }
+            val totalBytes = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                conn.contentLengthLong
+            } else {
+                conn.contentLength.toLong()
+            }
+
+            val pair = openDownloadOutput(ctx, safeName, resolvedMime)
+                ?: throw IllegalStateException("Tidak dapat membuat file di folder Download")
+            val (outStream, savedUri) = pair
+
+            conn.inputStream.use { input ->
+                outStream.use { out ->
+                    val buffer = ByteArray(16 * 1024)
+                    var downloaded = 0L
+                    var lastPct = -1
+                    var lastUpdateMs = 0L
+                    while (true) {
+                        val read = input.read(buffer)
+                        if (read == -1) break
+                        out.write(buffer, 0, read)
+                        downloaded += read
+                        val nowMs = System.currentTimeMillis()
+                        if (totalBytes > 0) {
+                            val pct = ((downloaded * 100L) / totalBytes).toInt().coerceIn(0, 99)
+                            if (pct - lastPct >= 5 || nowMs - lastUpdateMs >= 400L) {
+                                lastPct = pct
+                                lastUpdateMs = nowMs
+                                postDownloadProgress(dlManager, ctx, notifId, safeName, pct, false)
+                            }
+                        } else if (nowMs - lastUpdateMs >= 500L) {
+                            lastUpdateMs = nowMs
+                            postDownloadProgress(dlManager, ctx, notifId, safeName, 0, true)
+                        }
+                    }
+                    out.flush()
+                }
+            }
+            conn.disconnect()
+
+            postDownloadComplete(ctx, notifId, safeName, savedUri, resolvedMime)
+            Handler(Looper.getMainLooper()).post {
+                Toast.makeText(ctx, "Berhasil diunduh ke Download: $safeName", Toast.LENGTH_LONG).show()
+            }
+            true
+        } catch (e: Throwable) {
+            postDownloadFailed(ctx, notifId, safeName, e.message ?: "Gagal mengunduh")
+            Handler(Looper.getMainLooper()).post {
+                Toast.makeText(ctx, "Gagal mengunduh file: ${e.message}", Toast.LENGTH_LONG).show()
             }
             false
         }

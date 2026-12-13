@@ -7,7 +7,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import type { MaterialItem } from '@/pages/guru/Materi';
 import { exportMaterialToDocx, isMaterialForClass } from '@/lib/materiExporter';
-import { downloadBlobOrDataUrl } from '@/lib/downloadFile';
+import { downloadBlobOrDataUrl, downloadFromUrl } from '@/lib/downloadFile';
 import MaterialDocumentModal from '@/components/MaterialDocumentModal';
 import {
   ArrowLeft,
@@ -105,7 +105,7 @@ export default function ParentMateri() {
       return;
     }
     if (item.externalUrl) {
-      window.open(item.externalUrl, '_blank', 'noopener,noreferrer');
+      await downloadFromUrl(item.externalUrl, item.fileName || item.title);
       return;
     }
     if (item.fileDataUrl) {

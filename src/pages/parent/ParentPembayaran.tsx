@@ -20,6 +20,7 @@ import {
   ArrowLeft
 } from '@/components/VadivamIcons';
 import { jsPDF } from 'jspdf';
+import { downloadJsPdf } from '@/lib/downloadFile';
 
 interface Payment {
   id: string;
@@ -209,7 +210,7 @@ export default function ParentPembayaran() {
     docPDF.setTextColor(secondaryColor[0], secondaryColor[1], secondaryColor[2]);
     docPDF.text('LUNAS / VERIFIED', 149, 119);
 
-    docPDF.save(`Kuitansi_${payment.studentId}_${payment.id}.pdf`);
+    void downloadJsPdf(docPDF, `Kuitansi_${payment.studentId}_${payment.id}.pdf`);
   };
 
   // Split payments into active & history

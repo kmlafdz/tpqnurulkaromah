@@ -1,4 +1,5 @@
 import JSZip from 'jszip';
+import { downloadBlobOrDataUrl } from './downloadFile';
 import {
   type ExamDocument,
   OPTION_LETTERS,
@@ -768,14 +769,11 @@ export async function exportExamToDocx(exam: ExamDocument, mode: ExportMode = 'q
   const suffix = mode === 'answer_key' ? 'Kunci_Jawaban' : 'Soal';
   const fileName = `${suffix}_${safeSubject}_${safeClass}.docx`;
 
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = fileName;
-  document.body.appendChild(a);
-  a.click();
-  document.body.removeChild(a);
-  setTimeout(() => URL.revokeObjectURL(url), 1500);
+  await downloadBlobOrDataUrl(
+    blob,
+    fileName,
+    'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+  );
 }
 
 // ============================================================================

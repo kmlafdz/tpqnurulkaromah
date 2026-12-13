@@ -3,6 +3,7 @@ import { QRCodeCanvas } from 'qrcode.react';
 import html2canvas from 'html2canvas';
 import { Button } from '@/components/ui/button';
 import { Download } from '@/components/VadivamIcons';
+import { downloadBlobOrDataUrl } from '@/lib/downloadFile';
 import { useAlertConfirm } from './AlertConfirm';
 
 interface IDCardProps {
@@ -95,19 +96,7 @@ export default function IDCard({ id, name, role, subText, photoUrl }: IDCardProp
       });
       const dataUrl = canvas.toDataURL('image/png');
       const blob = dataURLToBlob(dataUrl);
-      const blobUrl = URL.createObjectURL(blob);
-      
-      const link = document.createElement('a');
-      link.href = blobUrl;
-      link.download = `ID_Card_${role}_${name}.png`;
-      link.style.visibility = 'hidden';
-      document.body.appendChild(link);
-      link.click();
-      
-      document.body.removeChild(link);
-      setTimeout(() => {
-        URL.revokeObjectURL(blobUrl);
-      }, 100);
+      await downloadBlobOrDataUrl(blob, `ID_Card_${role}_${name}.png`, 'image/png');
     } catch (error) {
       console.error('Error generating ID card', error);
       await showAlert('Kesalahan', 'Gagal membuat atau mengunduh ID Card', 'error');

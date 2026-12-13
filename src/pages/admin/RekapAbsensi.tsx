@@ -4,6 +4,7 @@ import { Button } from '@/components/ui/button';
 import { FileText, Table as TableIcon, FileBarChart } from '@/components/VadivamIcons';
 import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
+import { downloadBlobOrDataUrl, downloadJsPdf } from '@/lib/downloadFile';
 import { db } from '@/lib/firebase';
 import { collection, doc, getDoc, getDocs, query, where, onSnapshot } from 'firebase/firestore';
 import { useAuthStore } from '@/store/authStore';
@@ -319,7 +320,7 @@ export default function RekapAbsensi() {
         headStyles: { fillColor: [124, 58, 237] },
       });
 
-      doc.save(`Rekap_Absensi_${classFilter}_${month}.pdf`);
+      void downloadJsPdf(doc, `Rekap_Absensi_${classFilter}_${month}.pdf`);
     } else {
       doc.setFontSize(16);
       doc.text('REKAPITULASI KEHADIRAN GURU', 14, 15);
@@ -355,7 +356,7 @@ export default function RekapAbsensi() {
         headStyles: { fillColor: [124, 58, 237] },
       });
 
-      doc.save(`Rekap_Kehadiran_Guru_${teacherPeriod}_${month}.pdf`);
+      void downloadJsPdf(doc, `Rekap_Kehadiran_Guru_${teacherPeriod}_${month}.pdf`);
     }
   };
 
@@ -372,14 +373,7 @@ export default function RekapAbsensi() {
       ].join('\n');
 
       const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
-      const link = document.createElement('a');
-      const url = URL.createObjectURL(blob);
-      link.setAttribute('href', url);
-      link.setAttribute('download', `Rekap_Absensi_${classFilter}_${month}.csv`);
-      link.style.visibility = 'hidden';
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
+      void downloadBlobOrDataUrl(blob, `Rekap_Absensi_${classFilter}_${month}.csv`, 'text/csv;charset=utf-8;');
     } else {
       const headers = ["No", "NIP", "Nama Guru", "Mengajar Kelas", "Kehadiran (Hadir / Total)", "Persentase"];
       const rows = teacherRekap.map(row => {
@@ -398,14 +392,7 @@ export default function RekapAbsensi() {
       ].join('\n');
 
       const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
-      const link = document.createElement('a');
-      const url = URL.createObjectURL(blob);
-      link.setAttribute('href', url);
-      link.setAttribute('download', `Rekap_Kehadiran_Guru_${teacherPeriod}_${month}.csv`);
-      link.style.visibility = 'hidden';
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
+      void downloadBlobOrDataUrl(blob, `Rekap_Kehadiran_Guru_${teacherPeriod}_${month}.csv`, 'text/csv;charset=utf-8;');
     }
   };
 

@@ -31,6 +31,19 @@ import {
 import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { useAlertConfirm } from '@/components/AlertConfirm';
+import { downloadBlobOrDataUrl, downloadJsPdf } from '@/lib/downloadFile';
+import {
+  type ExamDocument,
+  type ExamPeriod,
+  getExamPeriodStatus,
+  getLocalTodayDateString,
+} from '@/lib/examTypes';
+
+interface AcademicCalendarRecord {
+  date: string;
+  isHoliday: boolean;
+  eventName: string;
+}
 
 const MONTH_NAMES = [
   'Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni',
@@ -104,6 +117,75 @@ export default function KalenderGuru() {
   
   // Student list search filter
   const [searchQuery, setSearchQuery] = useState('');
+
+  // Academic Calendar & Active Exams State
+  const [academicRecords, setAcademicRecords] = useState<Record<string, AcademicCalendarRecord>>({});
+  const [nationalHolidays, setNationalHolidays] = useState<Record<string, string>>({});
+  const [examPeriods, setExamPeriods] = useState<ExamPeriod[]>([]);
+  const [scheduledExams, setScheduledExams] = useState<ExamDocument[]>([]);
+
+  // 1a. Fetch National Holidays for Current Year
+  useEffect(() => {
+    const fetchNationalHolidays = async () => {
+      try {
+        const res = await fetch(
+          `https://api-harilibur.vercel.app/v1/get-harilibur-by-year?year=${currentYear}`
+        );
+        if (res.ok) {
+          const data = await res.json();
+          const map: Record<string, string> = {};
+          if (Array.isArray(data)) {
+            data.forEach((item: any) => {
+              if (item.holiday_date) {
+                map[item.holiday_date] = item.holiday_name || 'Libur Nasional';
+              }
+            });
+          }
+          setNationalHolidays(map);
+        }
+      } catch {
+        // Optional holiday API — ignore network errors
+      }
+    };
+    fetchNationalHolidays();
+  }, [currentYear]);
+
+  // 1b. Listen to Academic Calendar (Firestore)
+  useEffect(() => {
+    const unsub = onSnapshot(collection(db, 'academic_calendar'), (snapshot) => {
+      const records: Record<string, AcademicCalendarRecord> = {};
+      snapshot.forEach((docSnap) => {
+        records[docSnap.id] = docSnap.data() as AcademicCalendarRecord;
+      });
+      setAcademicRecords(records);
+    });
+    return () => unsub();
+  }, []);
+
+  // 1c. Listen to Active Exam Periods (auto-sync into Guru Academic Calendar)
+  useEffect(() => {
+    const unsub = onSnapshot(collection(db, 'exam_periods'), (snapshot) => {
+      const list: ExamPeriod[] = snapshot.docs
+        .map((d) => ({ id: d.id, ...(d.data() as Omit<ExamPeriod, 'id'>) }))
+        .filter((p) => p.isActive);
+      list.sort((a, b) => (a.startDate || '').localeCompare(b.startDate || ''));
+      setExamPeriods(list);
+    });
+    return () => unsub();
+  }, []);
+
+  // 1d. Listen to Scheduled Exams for this Teacher / Class
+  useEffect(() => {
+    if (!userData?.username) return;
+    const unsub = onSnapshot(collection(db, 'exams'), (snapshot) => {
+      const list: ExamDocument[] = snapshot.docs.map((d) => ({
+        id: d.id,
+        ...(d.data() as Omit<ExamDocument, 'id'>),
+      }));
+      setScheduledExams(list);
+    });
+    return () => unsub();
+  }, [userData?.username]);
 
   // 1. Fetch Teacher Data (to know the className)
   useEffect(() => {
@@ -302,6 +384,156 @@ export default function KalenderGuru() {
     );
   }, [students, searchQuery]);
 
+  const activePeriodIds = useMemo(() => new Set(examPeriods.map((p) => p.id)), [examPeriods]);
+
+  const relevantExams = useMemo(() => {
+    const myClass = (teacherData?.className || '').trim().toLowerCase();
+    const myUsername = (userData?.username || '').trim();
+    return scheduledExams.filter((ex) => {
+      const matchesOwner =
+        ex.teacherId === myUsername ||
+        (myClass && (ex.metadata?.className || '').trim().toLowerCase() === myClass);
+      const inActivePeriod = !ex.periodId || activePeriodIds.has(ex.periodId);
+      return matchesOwner && inActivePeriod && Boolean(ex.metadata?.examDate);
+    });
+  }, [scheduledExams, teacherData?.className, userData?.username, activePeriodIds]);
+
+  const getDateAcademicInfo = (dateStr: string) => {
+    if (!dateStr) {
+      return {
+        isHoliday: false,
+        eventName: '',
+        activePeriods: [] as ExamPeriod[],
+        examsOnDate: [] as ExamDocument[],
+      };
+    }
+    const fsRec = academicRecords[dateStr];
+    const natHol = nationalHolidays[dateStr];
+    const [y, m, d] = dateStr.split('-').map(Number);
+    const isSunday = y && m && d ? new Date(y, m - 1, d).getDay() === 0 : false;
+    const isHoliday = fsRec ? fsRec.isHoliday : Boolean(natHol) || isSunday;
+    const eventName = fsRec ? fsRec.eventName : natHol || '';
+    const activePeriods = examPeriods.filter(
+      (p) => p.isActive && p.startDate && p.endDate && dateStr >= p.startDate && dateStr <= p.endDate
+    );
+    const examsOnDate = relevantExams.filter((ex) => ex.metadata?.examDate === dateStr);
+    return { isHoliday, eventName, activePeriods, examsOnDate };
+  };
+
+  const selectedDateAcademicInfo = useMemo(
+    () => getDateAcademicInfo(selectedDateStr),
+    [selectedDateStr, academicRecords, nationalHolidays, examPeriods, relevantExams]
+  );
+
+  const monthlyAcademicItems = useMemo(() => {
+    const prefix = `${currentYear}-${String(currentMonth + 1).padStart(2, '0')}`;
+    const monthStart = `${prefix}-01`;
+    const lastDay = new Date(currentYear, currentMonth + 1, 0).getDate();
+    const monthEnd = `${prefix}-${String(lastDay).padStart(2, '0')}`;
+    const todayStr = getLocalTodayDateString();
+
+    type MonthlyItem = {
+      id: string;
+      sortDate: string;
+      targetDate: string;
+      title: string;
+      subtitle: string;
+      kind: 'holiday' | 'event' | 'exam_period' | 'exam_doc';
+      badge: string;
+    };
+
+    const items: MonthlyItem[] = [];
+    const seenDates = new Map<string, { title: string; isHoliday: boolean }>();
+
+    Object.entries(nationalHolidays).forEach(([date, name]) => {
+      if (date.startsWith(prefix)) {
+        seenDates.set(date, { title: name, isHoliday: true });
+      }
+    });
+
+    Object.entries(academicRecords).forEach(([date, rec]) => {
+      if (date.startsWith(prefix)) {
+        if (rec.isHoliday || rec.eventName) {
+          seenDates.set(date, {
+            title: rec.eventName || (rec.isHoliday ? 'Hari Libur TPQ' : 'Kegiatan TPQ'),
+            isHoliday: rec.isHoliday,
+          });
+        } else {
+          seenDates.delete(date);
+        }
+      }
+    });
+
+    seenDates.forEach((val, date) => {
+      const dObj = new Date(date + 'T00:00:00');
+      items.push({
+        id: `cal_${date}`,
+        sortDate: date,
+        targetDate: date,
+        title: val.title,
+        subtitle: dObj.toLocaleDateString('id-ID', {
+          weekday: 'long',
+          day: 'numeric',
+          month: 'long',
+          year: 'numeric',
+        }),
+        kind: val.isHoliday ? 'holiday' : 'event',
+        badge: val.isHoliday ? 'Libur' : 'Agenda TPQ',
+      });
+    });
+
+    examPeriods.forEach((p) => {
+      if (!p.isActive || !p.startDate || !p.endDate) return;
+      if (p.endDate < monthStart || p.startDate > monthEnd) return;
+      const status = getExamPeriodStatus(p, todayStr);
+      const clampedTarget = p.startDate < monthStart ? monthStart : p.startDate;
+      const startFmt = new Date(p.startDate + 'T00:00:00').toLocaleDateString('id-ID', {
+        day: 'numeric',
+        month: 'short',
+      });
+      const endFmt = new Date(p.endDate + 'T00:00:00').toLocaleDateString('id-ID', {
+        day: 'numeric',
+        month: 'short',
+        year: 'numeric',
+      });
+      items.push({
+        id: `period_${p.id}`,
+        sortDate: clampedTarget,
+        targetDate: clampedTarget,
+        title: `${p.title} (Semester ${p.semester})`,
+        subtitle: `${startFmt} – ${endFmt}${p.notes ? ` · ${p.notes}` : ''}`,
+        kind: 'exam_period',
+        badge:
+          status === 'running'
+            ? 'Ujian Berlangsung'
+            : status === 'upcoming'
+              ? 'Ujian Aktif'
+              : 'Periode Ujian',
+      });
+    });
+
+    relevantExams.forEach((ex) => {
+      const d = ex.metadata?.examDate || '';
+      if (!d.startsWith(prefix)) return;
+      const dObj = new Date(d + 'T00:00:00');
+      items.push({
+        id: `exam_${ex.id}`,
+        sortDate: d,
+        targetDate: d,
+        title: `Ujian ${ex.metadata.subject || ex.metadata.title}`,
+        subtitle: `${dObj.toLocaleDateString('id-ID', {
+          weekday: 'long',
+          day: 'numeric',
+          month: 'long',
+        })}${ex.metadata.duration ? ` · ${ex.metadata.duration}` : ''}`,
+        kind: 'exam_doc',
+        badge: 'Jadwal Soal',
+      });
+    });
+
+    return items.sort((a, b) => a.sortDate.localeCompare(b.sortDate));
+  }, [currentYear, currentMonth, nationalHolidays, academicRecords, examPeriods, relevantExams]);
+
   // 7. Render Selected Date formatting
   const formattedSelectedDate = useMemo(() => {
     const [y, m, d] = selectedDateStr.split('-').map(Number);
@@ -335,13 +567,11 @@ export default function KalenderGuru() {
     ].join('\n');
 
     const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = `Absensi_Harian_${teacherData?.className || 'Kelas'}_${selectedDateStr}.csv`;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
+    void downloadBlobOrDataUrl(
+      blob,
+      `Absensi_Harian_${teacherData?.className || 'Kelas'}_${selectedDateStr}.csv`,
+      'text/csv;charset=utf-8;'
+    );
   };
 
   const exportDailyPDF = () => {
@@ -389,7 +619,7 @@ export default function KalenderGuru() {
       }
     });
 
-    doc.save(`Absensi_Harian_${teacherData?.className || 'Kelas'}_${selectedDateStr}.pdf`);
+    void downloadJsPdf(doc, `Absensi_Harian_${teacherData?.className || 'Kelas'}_${selectedDateStr}.pdf`);
   };
 
   // ── EXPORT MONTHLY MATRIX REPORTS ──────────────────────────────────
@@ -450,13 +680,11 @@ export default function KalenderGuru() {
     ].join('\n');
 
     const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = `Absensi_Bulanan_${teacherData?.className || 'Kelas'}_${currentYear}_${String(currentMonth + 1).padStart(2, '0')}.csv`;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
+    void downloadBlobOrDataUrl(
+      blob,
+      `Absensi_Bulanan_${teacherData?.className || 'Kelas'}_${currentYear}_${String(currentMonth + 1).padStart(2, '0')}.csv`,
+      'text/csv;charset=utf-8;'
+    );
   };
 
   const exportMonthlyPDF = () => {
@@ -563,7 +791,7 @@ export default function KalenderGuru() {
     });
 
     const monthName = MONTH_NAMES[currentMonth].replace(/\s+/g, '_');
-    doc.save(`Absensi_Bulanan_${teacherData?.className || 'Kelas'}_${currentYear}_${monthName}.pdf`);
+    void downloadJsPdf(doc, `Absensi_Bulanan_${teacherData?.className || 'Kelas'}_${currentYear}_${monthName}.pdf`);
   };
 
   if (loading) {
@@ -587,9 +815,9 @@ export default function KalenderGuru() {
             <span className="bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 px-3 py-1 rounded-full text-xs font-bold uppercase tracking-wider">
               {teacherData?.className || 'KELAS'}
             </span>
-            <h2 className="text-2xl lg:text-3xl font-black tracking-tight mt-2">Kalender Absensi Santri</h2>
+            <h2 className="text-2xl lg:text-3xl font-black tracking-tight mt-2">Kalender Absensi &amp; Akademik</h2>
             <p className="text-purple-200 text-sm font-medium">
-              Pantau absensi kelas Anda dan unduh laporan kehadiran dalam format PDF/CSV.
+              Pantau absensi kelas, agenda akademik TPQ, hari libur, serta jadwal ujian aktif secara otomatis.
             </p>
           </div>
           
@@ -702,27 +930,60 @@ export default function KalenderGuru() {
                         else if (r.status === 'A') cellCounts.A++;
                       });
                       const hasData = cell.records.length > 0;
+                      const acad = cell.isCurrentMonth ? getDateAcademicInfo(cell.dateStr) : null;
+                      const hasExam = Boolean(acad && (acad.activePeriods.length > 0 || acad.examsOnDate.length > 0));
+                      const hasAcadEvent = Boolean(acad?.eventName);
+                      const isHolidayCell = Boolean(acad?.isHoliday);
 
                       return (
                         <button
                           key={idx}
                           disabled={!cell.isCurrentMonth}
                           onClick={() => cell.dateStr && setSelectedDateStr(cell.dateStr)}
+                          title={[
+                            acad?.activePeriods.map((p) => `Ujian: ${p.title}`).join(', '),
+                            acad?.eventName,
+                          ]
+                            .filter(Boolean)
+                            .join(' • ')}
                           className={`
                             aspect-square p-1 sm:p-2 rounded-xl sm:rounded-2xl flex flex-col items-center justify-center border transition-all duration-200 group relative
                             ${!cell.isCurrentMonth 
                               ? 'bg-transparent border-transparent opacity-0 pointer-events-none' 
-                              : 'bg-white hover:bg-slate-50 border-slate-100 hover:border-slate-200 cursor-pointer shadow-sm active:scale-[0.98]'
+                              : hasExam
+                                ? 'bg-amber-50/90 hover:bg-amber-100/80 border-amber-200 cursor-pointer shadow-sm active:scale-[0.98]'
+                                : isHolidayCell
+                                  ? 'bg-rose-50/70 hover:bg-rose-100/60 border-rose-100 cursor-pointer shadow-sm active:scale-[0.98]'
+                                  : hasAcadEvent
+                                    ? 'bg-indigo-50/60 hover:bg-indigo-100/50 border-indigo-100 cursor-pointer shadow-sm active:scale-[0.98]'
+                                    : 'bg-white hover:bg-slate-50 border-slate-100 hover:border-slate-200 cursor-pointer shadow-sm active:scale-[0.98]'
                             }
-                            ${isSelected ? 'ring-2 ring-[#7C3AED] border-transparent bg-purple-50/50 hover:bg-purple-50/50 shadow-md' : ''}
+                            ${isSelected ? 'ring-2 ring-[#7C3AED] border-transparent bg-purple-50/70 hover:bg-purple-50/70 shadow-md' : ''}
                             ${isToday ? 'border-purple-300 shadow-sm' : ''}
                           `}
                         >
+                          {/* Top-right indicator for Active Exam or Academic Event */}
+                          {cell.isCurrentMonth && (hasExam || hasAcadEvent) && (
+                            <span
+                              className={`absolute top-1 right-1 w-1.5 h-1.5 sm:w-2 sm:h-2 rounded-full ${
+                                hasExam ? 'bg-amber-500' : isHolidayCell ? 'bg-rose-500' : 'bg-indigo-500'
+                              }`}
+                            />
+                          )}
+
                           {/* Day number & Today indicator */}
                           <span className={`
                             text-xs sm:text-sm font-black transition-colors leading-none
-                            ${isSelected ? 'text-purple-700' : 'text-gray-700'}
-                            ${isToday ? 'bg-purple-600 text-white w-5 h-5 sm:w-6 sm:h-6 rounded-full flex items-center justify-center text-[10px] sm:text-xs font-black' : ''}
+                            ${isToday
+                              ? 'bg-purple-600 text-white w-5 h-5 sm:w-6 sm:h-6 rounded-full flex items-center justify-center text-[10px] sm:text-xs font-black'
+                              : isSelected
+                                ? 'text-purple-700'
+                                : hasExam
+                                  ? 'text-amber-800'
+                                  : isHolidayCell
+                                    ? 'text-rose-600'
+                                    : 'text-gray-700'
+                            }
                           `}>
                             {cell.day}
                           </span>
@@ -749,11 +1010,14 @@ export default function KalenderGuru() {
                   </div>
 
                   {/* Legend underneath the grid */}
-                  <div className="flex items-center justify-center gap-4 mt-6 pt-4 border-t border-slate-100 flex-wrap">
+                  <div className="flex items-center justify-center gap-3 sm:gap-4 mt-6 pt-4 border-t border-slate-100 flex-wrap">
                     {[
                       { label: 'Hadir', bg: 'bg-emerald-500' },
                       { label: 'Izin / Sakit', bg: 'bg-blue-400' },
                       { label: 'Alfa', bg: 'bg-rose-500' },
+                      { label: 'Libur', bg: 'bg-rose-300 border border-rose-500' },
+                      { label: 'Agenda TPQ', bg: 'bg-indigo-500' },
+                      { label: 'Ujian Aktif', bg: 'bg-amber-500' },
                     ].map(l => (
                       <div key={l.label} className="flex items-center gap-1.5">
                         <div className={`w-2.5 h-2.5 rounded-full ${l.bg}`} />
@@ -762,6 +1026,60 @@ export default function KalenderGuru() {
                     ))}
                   </div>
                 </>
+              )}
+            </CardContent>
+          </Card>
+
+          {/* ACADEMIC CALENDAR & ACTIVE EXAMS LIST FOR THIS MONTH */}
+          <Card className="shadow-soft bg-white rounded-2xl border-0 overflow-hidden">
+            <CardHeader className="bg-white border-b border-gray-100 px-6 py-4">
+              <CardTitle className="text-base font-black text-gray-800 flex items-center gap-2">
+                <CalendarDays className="w-5 h-5 text-[#5A29D6]" />
+                Agenda Akademik, Libur &amp; Ujian Aktif — {MONTH_NAMES[currentMonth]} {currentYear}
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="p-5">
+              {monthlyAcademicItems.length === 0 ? (
+                <p className="text-xs text-slate-400 text-center py-4 font-medium">
+                  Belum ada agenda akademik, libur nasional, atau jadwal ujian aktif pada bulan ini.
+                </p>
+              ) : (
+                <div className="space-y-2.5">
+                  {monthlyAcademicItems.map((item) => {
+                    const styleMap = {
+                      holiday: 'bg-rose-50/70 border-rose-100 hover:bg-rose-50',
+                      event: 'bg-indigo-50/70 border-indigo-100 hover:bg-indigo-50',
+                      exam_period: 'bg-amber-50/80 border-amber-200 hover:bg-amber-50',
+                      exam_doc: 'bg-purple-50/70 border-purple-200 hover:bg-purple-50',
+                    };
+                    const badgeMap = {
+                      holiday: 'bg-rose-100 text-rose-700',
+                      event: 'bg-indigo-100 text-indigo-700',
+                      exam_period: 'bg-amber-100 text-amber-800',
+                      exam_doc: 'bg-purple-100 text-purple-700',
+                    };
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => setSelectedDateStr(item.targetDate)}
+                        className={`w-full text-left p-3.5 rounded-2xl border flex items-center justify-between gap-3 transition-colors cursor-pointer ${styleMap[item.kind]}`}
+                      >
+                        <div className="min-w-0">
+                          <p className="text-xs sm:text-sm font-extrabold text-gray-900 truncate">
+                            {item.title}
+                          </p>
+                          <p className="text-[11px] text-gray-500 mt-0.5">{item.subtitle}</p>
+                        </div>
+                        <span
+                          className={`text-[10px] font-bold px-2.5 py-1 rounded-full shrink-0 ${badgeMap[item.kind]}`}
+                        >
+                          {item.badge}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
               )}
             </CardContent>
           </Card>
@@ -778,7 +1096,67 @@ export default function KalenderGuru() {
             </CardHeader>
 
             <CardContent className="p-6 flex-1 flex flex-col space-y-4">
-              
+              {/* Academic & Active Exam Notices for Selected Date */}
+              {(selectedDateAcademicInfo.activePeriods.length > 0 ||
+                selectedDateAcademicInfo.examsOnDate.length > 0 ||
+                selectedDateAcademicInfo.eventName ||
+                selectedDateAcademicInfo.isHoliday) && (
+                <div className="space-y-2">
+                  {selectedDateAcademicInfo.activePeriods.map((p) => (
+                    <div
+                      key={p.id}
+                      className="p-3 rounded-xl bg-amber-50 border border-amber-200 flex items-start justify-between gap-2"
+                    >
+                      <div className="min-w-0">
+                        <p className="text-[10px] font-black uppercase tracking-wider text-amber-700">
+                          Ujian Aktif
+                        </p>
+                        <p className="text-xs font-extrabold text-amber-950 truncate">
+                          {p.title} · Sem {p.semester}
+                        </p>
+                        {p.notes && (
+                          <p className="text-[11px] text-amber-800/80 mt-0.5">{p.notes}</p>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                  {selectedDateAcademicInfo.examsOnDate.map((ex) => (
+                    <div
+                      key={ex.id}
+                      className="p-3 rounded-xl bg-purple-50 border border-purple-200"
+                    >
+                      <p className="text-[10px] font-black uppercase tracking-wider text-purple-700">
+                        Jadwal Soal Ujian
+                      </p>
+                      <p className="text-xs font-extrabold text-purple-950 truncate">
+                        {ex.metadata.subject || ex.metadata.title}
+                        {ex.metadata.duration ? ` (${ex.metadata.duration})` : ''}
+                      </p>
+                    </div>
+                  ))}
+                  {(selectedDateAcademicInfo.eventName || selectedDateAcademicInfo.isHoliday) && (
+                    <div
+                      className={`p-3 rounded-xl border ${
+                        selectedDateAcademicInfo.isHoliday
+                          ? 'bg-rose-50 border-rose-200'
+                          : 'bg-indigo-50 border-indigo-200'
+                      }`}
+                    >
+                      <p
+                        className={`text-[10px] font-black uppercase tracking-wider ${
+                          selectedDateAcademicInfo.isHoliday ? 'text-rose-600' : 'text-indigo-600'
+                        }`}
+                      >
+                        {selectedDateAcademicInfo.isHoliday ? 'Hari Libur' : 'Agenda Akademik'}
+                      </p>
+                      <p className="text-xs font-extrabold text-gray-900">
+                        {selectedDateAcademicInfo.eventName || 'Hari Libur / Ahad'}
+                      </p>
+                    </div>
+                  )}
+                </div>
+              )}
+
               {/* Daily Stats Summary */}
               <div className="grid grid-cols-4 gap-2 bg-slate-50 p-3 rounded-xl border border-slate-100 text-center">
                 <div>

@@ -1,4 +1,5 @@
 import JSZip from 'jszip';
+import { downloadBlobOrDataUrl } from './downloadFile';
 import { getKopHeaderFromTemplate } from './examExporter';
 import { parseFormattedText, segmentBidiText } from './examTypes';
 import { type LetterDocument, formatIndonesianLetterDate } from './suratTypes';
@@ -446,14 +447,11 @@ export async function exportLetterToDocx(letter: LetterDocument): Promise<void> 
   const safeSubject = (letter.subject || 'Surat_TPQ').replace(/[^a-zA-Z0-9_-]+/g, '_');
   const fileName = `Surat_${safeSubject}.docx`;
 
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = fileName;
-  document.body.appendChild(a);
-  a.click();
-  document.body.removeChild(a);
-  setTimeout(() => URL.revokeObjectURL(url), 1500);
+  await downloadBlobOrDataUrl(
+    blob,
+    fileName,
+    'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+  );
 }
 
 // ============================================================================

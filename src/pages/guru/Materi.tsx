@@ -12,6 +12,7 @@ import {
 } from 'firebase/firestore';
 import { db } from '@/lib/firebase';
 import { sendPushNotification } from '@/lib/pushSender';
+import { downloadBlobOrDataUrl, downloadFromUrl } from '@/lib/downloadFile';
 import { getKopHeaderFromTemplate } from '@/lib/examExporter';
 type KopHeaderData = Awaited<ReturnType<typeof getKopHeaderFromTemplate>>;
 import {
@@ -604,16 +605,15 @@ export default function MateriPage() {
       return;
     }
     if (item.externalUrl) {
-      window.open(item.externalUrl, '_blank', 'noopener,noreferrer');
+      await downloadFromUrl(item.externalUrl, item.fileName || item.title);
       return;
     }
     if (item.fileDataUrl) {
-      const a = document.createElement('a');
-      a.href = item.fileDataUrl;
-      a.download = item.fileName || `${item.title}.pdf`;
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
+      await downloadBlobOrDataUrl(
+        item.fileDataUrl,
+        item.fileName || `${item.title}.pdf`,
+        item.fileType || 'application/octet-stream'
+      );
     }
   };
 

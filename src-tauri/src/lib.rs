@@ -164,39 +164,85 @@ fn clear_chat_notifications() {
 }
 
 #[tauri::command]
-fn save_file_to_downloads(file_name: String, mime_type: String, base64_data: String) -> bool {
+async fn save_file_to_downloads(file_name: String, mime_type: String, base64_data: String) -> bool {
   #[cfg(target_os = "android")]
   {
-    if let (Some(jvm), Some(bridge_cls)) = (ANDROID_JVM.get(), BRIDGE_CLASS.get()) {
-      if let Ok(mut env) = jvm.attach_current_thread() {
-        if let (Ok(j_name), Ok(j_mime), Ok(j_data)) = (
-          env.new_string(&file_name),
-          env.new_string(&mime_type),
-          env.new_string(&base64_data),
-        ) {
-          let cls: &jni::objects::JClass = bridge_cls.as_obj().into();
-          let res = env.call_static_method(
-            cls,
-            "saveFileToDownloads",
-            "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Z",
-            &[
-              jni::objects::JValue::Object(&j_name),
-              jni::objects::JValue::Object(&j_mime),
-              jni::objects::JValue::Object(&j_data),
-            ],
-          );
-          clear_jni_exception(&mut env);
-          if let Ok(val) = res {
-            return val.z().unwrap_or(false);
+    tauri::async_runtime::spawn_blocking(move || {
+      if let (Some(jvm), Some(bridge_cls)) = (ANDROID_JVM.get(), BRIDGE_CLASS.get()) {
+        if let Ok(mut env) = jvm.attach_current_thread() {
+          if let (Ok(j_name), Ok(j_mime), Ok(j_data)) = (
+            env.new_string(&file_name),
+            env.new_string(&mime_type),
+            env.new_string(&base64_data),
+          ) {
+            let cls: &jni::objects::JClass = bridge_cls.as_obj().into();
+            let res = env.call_static_method(
+              cls,
+              "saveFileToDownloads",
+              "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Z",
+              &[
+                jni::objects::JValue::Object(&j_name),
+                jni::objects::JValue::Object(&j_mime),
+                jni::objects::JValue::Object(&j_data),
+              ],
+            );
+            clear_jni_exception(&mut env);
+            if let Ok(val) = res {
+              return val.z().unwrap_or(false);
+            }
           }
         }
       }
-    }
-    false
+      false
+    })
+    .await
+    .unwrap_or(false)
   }
   #[cfg(not(target_os = "android"))]
   {
     let _ = (file_name, mime_type, base64_data);
+    false
+  }
+}
+
+#[tauri::command]
+async fn download_url_to_downloads(url: String, file_name: String, mime_type: String) -> bool {
+  #[cfg(target_os = "android")]
+  {
+    tauri::async_runtime::spawn_blocking(move || {
+      if let (Some(jvm), Some(bridge_cls)) = (ANDROID_JVM.get(), BRIDGE_CLASS.get()) {
+        if let Ok(mut env) = jvm.attach_current_thread() {
+          if let (Ok(j_url), Ok(j_name), Ok(j_mime)) = (
+            env.new_string(&url),
+            env.new_string(&file_name),
+            env.new_string(&mime_type),
+          ) {
+            let cls: &jni::objects::JClass = bridge_cls.as_obj().into();
+            let res = env.call_static_method(
+              cls,
+              "downloadUrlToDownloads",
+              "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Z",
+              &[
+                jni::objects::JValue::Object(&j_url),
+                jni::objects::JValue::Object(&j_name),
+                jni::objects::JValue::Object(&j_mime),
+              ],
+            );
+            clear_jni_exception(&mut env);
+            if let Ok(val) = res {
+              return val.z().unwrap_or(false);
+            }
+          }
+        }
+      }
+      false
+    })
+    .await
+    .unwrap_or(false)
+  }
+  #[cfg(not(target_os = "android"))]
+  {
+    let _ = (url, file_name, mime_type);
     false
   }
 }
@@ -294,7 +340,8 @@ pub fn run() {
       show_local_notification,
       show_chat_notification,
       clear_chat_notifications,
-      save_file_to_downloads
+      save_file_to_downloads,
+      download_url_to_downloads
     ])
     .setup(|app| {
       let handle = app.handle().clone();

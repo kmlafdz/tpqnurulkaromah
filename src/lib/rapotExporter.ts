@@ -1,4 +1,5 @@
 import JSZip from 'jszip';
+import { downloadBlobOrDataUrl } from './downloadFile';
 import { getKopHeaderFromTemplate } from './examExporter';
 import {
   GRADE_SCALE_INFO,
@@ -461,14 +462,11 @@ export async function exportRapotToDocx(rapot: RapotDocument): Promise<void> {
   const safeSem = rapot.semester || 'Ganjil';
   const fileName = `Rapot_${safeName}_${safeSem}.docx`;
 
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = fileName;
-  document.body.appendChild(a);
-  a.click();
-  document.body.removeChild(a);
-  setTimeout(() => URL.revokeObjectURL(url), 1500);
+  await downloadBlobOrDataUrl(
+    blob,
+    fileName,
+    'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+  );
 }
 
 // ============================================================================

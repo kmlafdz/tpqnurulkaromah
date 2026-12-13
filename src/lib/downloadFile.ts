@@ -48,3 +48,38 @@ export async function downloadBlobOrDataUrl(
     setTimeout(() => URL.revokeObjectURL(url), 1500);
   }
 }
+
+export async function downloadJsPdf(
+  doc: { output: (type: 'blob') => Blob },
+  fileName: string
+): Promise<void> {
+  const blob = doc.output('blob');
+  await downloadBlobOrDataUrl(blob, fileName, 'application/pdf');
+}
+
+function isDirectDownloadableUrl(url: string): boolean {
+  const clean = url.split('?')[0].toLowerCase();
+  return /\.(pdf|docx?|xlsx?|pptx?|csv|txt|png|jpe?g|webp|zip|rar|mp3|mp4|apk)$/i.test(clean);
+}
+
+export async function downloadFromUrl(
+  url: string,
+  fileName = '',
+  mimeType = ''
+): Promise<void> {
+  if (isNativeApp() && isDirectDownloadableUrl(url)) {
+    try {
+      const { invoke } = await import('@tauri-apps/api/core');
+      const ok = await invoke<boolean>('download_url_to_downloads', {
+        url,
+        fileName,
+        mimeType,
+      });
+      if (ok) return;
+    } catch (err) {
+      console.warn('[Download] Native download_url_to_downloads fallback:', err);
+    }
+  }
+
+  window.open(url, '_blank', 'noopener,noreferrer');
+}

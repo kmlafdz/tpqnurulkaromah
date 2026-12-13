@@ -4,6 +4,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { db } from '@/lib/firebase';
+import { downloadJsPdf } from '@/lib/downloadFile';
 import { sendPushNotification } from '@/lib/pushSender';
 import { 
   collection, 
@@ -1291,7 +1292,7 @@ export default function PembayaranAdmin() {
     docPDF.setTextColor(secondaryColor[0], secondaryColor[1], secondaryColor[2]);
     docPDF.text('LUNAS / VERIFIED', 149, 119);
 
-    docPDF.save(`Kuitansi_${payment.studentId}_${payment.id}.pdf`);
+    void downloadJsPdf(docPDF, `Kuitansi_${payment.studentId}_${payment.id}.pdf`);
   };
 
 
