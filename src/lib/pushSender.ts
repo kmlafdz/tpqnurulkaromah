@@ -66,8 +66,8 @@ export async function sendPushNotification(opts: SendPushOptions): Promise<void>
       // Ignore logged-out devices
       if (deviceUsernames.length === 0) return;
 
-      // Exclude the sender's own device (including if sender is one of the linked sub-accounts)
-      if (opts.excludeUsername && deviceUsernames.includes(opts.excludeUsername)) return;
+      // Only exclude if the device's currently active account is the sender (so sub-accounts on another device/active profile still get 1 deduplicated notification)
+      if (opts.excludeUsername && String(data.username || '') === opts.excludeUsername) return;
 
       if (opts.targetUsername && !deviceUsernames.includes(opts.targetUsername)) return;
       if (opts.targetRole && !deviceRoles.includes(opts.targetRole)) return;

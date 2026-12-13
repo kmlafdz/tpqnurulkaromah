@@ -83,6 +83,23 @@ html.native-app {
   --safe-top: max(env(safe-area-inset-top, 0px), 36px);
 }
 
+/* Native Android app: prevent browser-like text selection/callout except in inputs & editors */
+html.native-app,
+html.native-app * {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
+html.native-app input,
+html.native-app textarea,
+html.native-app [contenteditable="true"],
+html.native-app [contenteditable="true"] * {
+  -webkit-user-select: text;
+  user-select: text;
+  -webkit-touch-callout: default;
+}
+
 /* Compact notch spacing for edge-to-edge mobile UI headers */
 .pt-notch {
   padding-top: calc(var(--safe-top, 0px) + 14px);

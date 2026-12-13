@@ -311,7 +311,7 @@ export function useFcmSync() {
 
     const effectiveAccounts =
       linkedAccounts.length > 0 ? linkedAccounts : [userData];
-    const linkedUsernameSet = new Set(effectiveAccounts.map((a) => a.username));
+    const activeUsername = userData.username;
     const parentAccounts = effectiveAccounts.filter((a) => a.role === 'parent');
     const parentUsernames = [...new Set(parentAccounts.map((a) => a.username))];
     const hasMultipleParents = parentUsernames.length > 1;
@@ -340,7 +340,7 @@ export function useFcmSync() {
         snap.docChanges().forEach((change) => {
           if (change.type === 'added') {
             const d = change.doc.data();
-            if (d.senderId && !linkedUsernameSet.has(String(d.senderId))) {
+            if (d.senderId && String(d.senderId) !== activeUsername) {
               if (!markAndCheckShouldNotify(`chat_${change.doc.id}`, d.createdAt, sessionStartMs)) {
                 return;
               }
