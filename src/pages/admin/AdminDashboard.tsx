@@ -1,8 +1,22 @@
 import { useState, useEffect } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { Users, GraduationCap, BookOpen } from '@/components/VadivamIcons';
+import {
+  Users,
+  GraduationCap,
+  BookOpen,
+  School,
+  CalendarDays,
+  ClipboardList,
+  Award,
+  FileSignature,
+  FileBarChart,
+  History,
+  Image as ImageIcon,
+} from '@/components/VadivamIcons';
 import { db } from '@/lib/firebase';
 import { collection, query, where, onSnapshot } from 'firebase/firestore';
+import { useAuthStore } from '@/store/authStore';
 import DailyStatsChart from '@/components/DailyStatsChart';
 import AdminInfoPanel from '@/components/AdminInfoPanel';
 
@@ -14,6 +28,8 @@ interface Teacher {
 }
 
 export default function AdminDashboard() {
+  const navigate = useNavigate();
+  const { userData } = useAuthStore();
   const [totalTeachers, setTotalTeachers] = useState(0);
   const [activeTeachers, setActiveTeachers] = useState(0);
   const [totalStudents, setTotalStudents] = useState(0);
@@ -158,16 +174,110 @@ export default function AdminDashboard() {
   const sOffset = -(hDash + iDash);
   const aOffset = -(hDash + iDash + sDash);
 
+  const hourNow = new Date().getHours();
+  const greeting =
+    hourNow < 11 ? 'Selamat Pagi' : hourNow < 15 ? 'Selamat Siang' : hourNow < 18 ? 'Selamat Sore' : 'Selamat Malam';
+
+  const mobileAdminMenus = [
+    { title: 'Guru', path: '/admin/guru', icon: Users, iconBg: 'bg-violet-100 text-[#5A29D6]' },
+    { title: 'Santri', path: '/admin/santri', icon: GraduationCap, iconBg: 'bg-emerald-100 text-emerald-700' },
+    { title: 'Kelas', path: '/admin/kelas', icon: School, iconBg: 'bg-sky-100 text-sky-700' },
+    { title: 'Kalender', path: '/admin/kalender', icon: CalendarDays, iconBg: 'bg-amber-100 text-amber-700' },
+    { title: 'Ujian', path: '/admin/ujian', icon: ClipboardList, iconBg: 'bg-indigo-100 text-indigo-700' },
+    { title: 'Rapot', path: '/admin/rapot', icon: Award, iconBg: 'bg-purple-100 text-purple-700' },
+    { title: 'Materi', path: '/admin/materi', icon: BookOpen, iconBg: 'bg-teal-100 text-teal-700' },
+    { title: 'Surat', path: '/admin/surat', icon: FileSignature, iconBg: 'bg-rose-100 text-rose-700' },
+    { title: 'Rekap', path: '/admin/rekap', icon: FileBarChart, iconBg: 'bg-blue-100 text-blue-700' },
+    { title: 'Audit', path: '/admin/audit', icon: History, iconBg: 'bg-slate-200 text-slate-700' },
+    { title: 'Galeri', path: '/admin/galeri', icon: ImageIcon, iconBg: 'bg-pink-100 text-pink-700' },
+  ];
+
   return (
-    <div className="space-y-6">
-      {/* Welcome Greeting */}
-      <div>
+    <div className="space-y-5 md:space-y-6">
+      {/* ── MOBILE HERO HEADER & QUICK MENU (Wali Santri Style) ── */}
+      <div className="md:hidden">
+        <div className="bg-gradient-to-br from-[#3B0D8C] via-[#5A29D6] to-[#7C3AED] px-4 pt-notch pb-16">
+          <div className="flex items-center justify-between mb-2">
+            <p className="text-purple-200 text-xs font-semibold">{greeting} 👋</p>
+            <span className="px-2.5 py-1 rounded-full bg-white/15 border border-white/20 text-[10px] font-black tracking-wider uppercase text-emerald-300">
+              Admin Panel
+            </span>
+          </div>
+
+          <div className="flex items-end justify-between gap-3">
+            <div className="min-w-0 flex-1">
+              <h1 className="text-lg font-black text-white leading-tight">
+                Administrator<br />
+                <span className="block truncate">{userData?.username || 'Admin TPQ'}</span>
+              </h1>
+              <p className="text-purple-300 text-xs mt-1 font-medium">
+                {new Date().toLocaleDateString('id-ID', {
+                  weekday: 'long',
+                  day: 'numeric',
+                  month: 'long',
+                  year: 'numeric',
+                })}
+              </p>
+            </div>
+            <div className="flex-shrink-0 rounded-2xl px-3 py-2 text-center min-w-[78px] bg-emerald-500/25 border border-emerald-400/40">
+              <p className="text-[9px] text-white/70 font-bold uppercase tracking-wide">Hadir</p>
+              <p className="text-sm font-black mt-0.5 text-emerald-200">{hadirCount}</p>
+            </div>
+          </div>
+        </div>
+
+        {/* Overlapping Summary Card */}
+        <div className="-mt-11 mx-4 bg-white rounded-3xl p-4 shadow-lg border border-gray-100">
+          <div className="grid grid-cols-3 divide-x divide-gray-100 text-center">
+            <div className="px-2">
+              <p className="text-[10px] font-bold text-slate-400 uppercase">Guru</p>
+              <p className="text-xl font-black text-[#2E0B85] mt-0.5">{activeTeachers}</p>
+              <p className="text-[10px] text-emerald-600 font-semibold">Aktif</p>
+            </div>
+            <div className="px-2">
+              <p className="text-[10px] font-bold text-slate-400 uppercase">Santri</p>
+              <p className="text-xl font-black text-[#2E0B85] mt-0.5">{activeStudents}</p>
+              <p className="text-[10px] text-emerald-600 font-semibold">Aktif</p>
+            </div>
+            <div className="px-2">
+              <p className="text-[10px] font-bold text-slate-400 uppercase">Kelas</p>
+              <p className="text-xl font-black text-[#2E0B85] mt-0.5">{totalClasses}</p>
+              <p className="text-[10px] text-slate-500 font-semibold">{soreClasses}S / {malamClasses}M</p>
+            </div>
+          </div>
+        </div>
+
+        {/* Mobile Menu Grid (Icon + Label, persis seperti Wali Santri) */}
+        <div className="mx-4 mt-4">
+          <p className="text-xs font-black text-gray-700 mb-2.5">Menu Manajemen</p>
+          <div className="grid grid-cols-4 gap-2">
+            {mobileAdminMenus.map((item) => (
+              <button
+                key={item.title}
+                type="button"
+                onClick={() => navigate(item.path)}
+                className="bg-white rounded-2xl py-3 px-1.5 border border-gray-100 shadow-sm hover:border-[#5A29D6]/40 hover:shadow-md transition-all flex flex-col items-center justify-center gap-1.5 cursor-pointer active:scale-95"
+              >
+                <div className={`w-11 h-11 rounded-2xl flex items-center justify-center ${item.iconBg}`}>
+                  <item.icon className="w-5 h-5" />
+                </div>
+                <span className="text-[11px] font-extrabold text-gray-800 truncate max-w-full">
+                  {item.title}
+                </span>
+              </button>
+            ))}
+          </div>
+        </div>
+      </div>
+
+      {/* ── DESKTOP WELCOME GREETING & STAT CARDS (Unchanged) ── */}
+      <div className="hidden md:block">
         <h2 className="text-3xl font-extrabold tracking-tight text-[#2E0B85]">Assalamu'alaikum, Admin 👋</h2>
         <p className="text-muted-foreground mt-1 font-medium">Selamat datang di Sistem Absensi Digital TPQ Nurul Karomah</p>
       </div>
 
-      {/* Statistics Cards */}
-      <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+      {/* Statistics Cards (Desktop) */}
+      <div className="hidden md:grid gap-4 md:grid-cols-2 lg:grid-cols-3">
         {/* Total Guru Card */}
         <Card className="shadow-soft border-border/50 bg-white rounded-3xl p-5 border-0">
           <div className="flex items-center gap-4">
@@ -219,6 +329,7 @@ export default function AdminDashboard() {
       </div>
 
       {/* Main Grid: Student & Teacher Presence */}
+      <div className="px-4 md:px-0 space-y-6">
       <div className="grid gap-6 md:grid-cols-1 lg:grid-cols-7">
         {/* Kehadiran Santri Card */}
         <Card className="col-span-1 lg:col-span-4 shadow-soft bg-white rounded-3xl p-6 border-0">
@@ -435,6 +546,7 @@ export default function AdminDashboard() {
           <DailyStatsChart />
         </CardContent>
       </Card>
+      </div>
     </div>
   );
 }

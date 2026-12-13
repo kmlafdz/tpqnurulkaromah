@@ -1,17 +1,22 @@
 import React, { useState, useEffect } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { useAuthStore } from '@/store/authStore';
 import { db } from '@/lib/firebase';
 import { doc, onSnapshot, updateDoc } from 'firebase/firestore';
-import { Upload, User, BookOpen, MapPin, Phone, Award } from '@/components/VadivamIcons';
+import { Upload, User, BookOpen, MapPin, Phone, Award, LogOut } from '@/components/VadivamIcons';
 import ImageCropper from '@/components/ImageCropper';
 import { useAlertConfirm } from '@/components/AlertConfirm';
 import IDCard from '@/components/IDCard';
+import AccountSwitcher from '@/components/AccountSwitcher';
 import { uploadFileToCloudinary } from '@/lib/cloudinaryUpload';
+import { getHomePathForRole } from '@/lib/authHelper';
+import { isNativeApp } from '@/lib/platform';
 
 export default function Profil() {
-  const { userData } = useAuthStore();
-  const { showAlert } = useAlertConfirm();
+  const { userData, logout } = useAuthStore();
+  const { showAlert, showConfirm } = useAlertConfirm();
+  const navigate = useNavigate();
   const [teacherData, setTeacherData] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [uploading, setUploading] = useState(false);
@@ -222,6 +227,36 @@ export default function Profil() {
               )}
             </CardContent>
           </Card>
+        </div>
+      </div>
+
+      {/* Mobile-only Account Switcher & Logout (since mobile uses Bottom Bar without hamburger) */}
+      <div className="md:hidden space-y-4">
+        <AccountSwitcher variant="card" />
+        <div className="bg-white rounded-3xl p-5 border border-gray-100 shadow-sm flex flex-col items-center">
+          <p className="text-xs text-gray-400 mb-3 text-center">Ingin keluar dari Portal Guru?</p>
+          <button
+            type="button"
+            onClick={async () => {
+              const ok = await showConfirm(
+                'Konfirmasi Keluar',
+                'Apakah Anda yakin ingin keluar dari aplikasi?',
+                { confirmText: 'Keluar', isDestructive: true }
+              );
+              if (ok) {
+                const nextActive = logout();
+                if (nextActive) {
+                  navigate(getHomePathForRole(nextActive.role), { replace: true });
+                } else {
+                  navigate(isNativeApp() ? '/login' : '/', { replace: true });
+                }
+              }
+            }}
+            className="w-full h-11 bg-rose-50 hover:bg-rose-100 text-rose-600 rounded-2xl font-bold text-sm transition-all flex items-center justify-center gap-2 cursor-pointer border border-rose-100"
+          >
+            <LogOut className="w-4 h-4" />
+            Keluar dari Akun
+          </button>
         </div>
       </div>
 

@@ -609,19 +609,17 @@ export default function PesanPage() {
     });
   };
 
-  // Full-screen container without any card wrapper (pixel-perfect on mobile & desktop)
+  // Full-screen container without any card wrapper (pixel-perfect on mobile & desktop for all roles)
   const containerClass =
     currentRole === 'parent'
       ? 'h-full w-full flex flex-col bg-[#F1F0F7] overflow-hidden'
-      : 'fixed inset-x-0 top-[calc(var(--safe-top,env(safe-area-inset-top,0px))+62px)] bottom-0 md:static md:-m-8 md:h-dvh flex flex-col bg-[#F1F0F7] overflow-hidden z-20';
+      : 'h-full w-full md:-m-8 md:h-dvh md:w-[calc(100%+4rem)] flex flex-col bg-[#F1F0F7] overflow-hidden';
 
   return (
     <div className={containerClass}>
       {/* Full-width Top Header */}
       <header
-        className={`bg-gradient-to-r from-[#2E0B85] via-[#4A1BA8] to-[#5A29D6] text-white px-3 sm:px-4 md:px-6 pb-3 flex items-center gap-2.5 sm:gap-3 shrink-0 shadow-sm z-10 ${
-          currentRole === 'parent' ? 'pt-notch' : 'pt-3'
-        }`}
+        className="bg-gradient-to-r from-[#2E0B85] via-[#4A1BA8] to-[#5A29D6] text-white px-3 sm:px-4 md:px-6 pt-notch md:pt-3 pb-3 flex items-center gap-2.5 sm:gap-3 shrink-0 shadow-sm z-10"
       >
         <div className="w-10 h-10 rounded-full bg-white/15 border border-white/25 flex items-center justify-center shrink-0 overflow-hidden p-1.5">
           <img src="/logo_tpq.png" alt="Logo TPQ" className="w-full h-full object-contain" />

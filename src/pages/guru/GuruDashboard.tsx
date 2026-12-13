@@ -11,8 +11,14 @@ import {
   ShieldX,
   Users,
   Loader2,
-  ScanFace
+  ScanFace,
+  ClipboardList,
+  Award,
+  BookOpen,
+  FileBarChart,
+  Lock
 } from '@/components/VadivamIcons';
+import { findRunningExamPeriod, type ExamPeriod } from '@/lib/examTypes';
 import { useAuthStore } from '@/store/authStore';
 import { db } from '@/lib/firebase';
 import { doc, getDoc, setDoc, collection, query, where, onSnapshot, updateDoc, serverTimestamp } from 'firebase/firestore';
@@ -34,6 +40,22 @@ export default function GuruDashboard() {
   const [closingClass, setClosingClass] = useState(false);
   const [scheduleOverride, setScheduleOverride] = useState(false);
   const [classSessionData, setClassSessionData] = useState<any>(null);
+  const [isExamPeriodActive, setIsExamPeriodActive] = useState(false);
+
+  useEffect(() => {
+    const unsub = onSnapshot(
+      collection(db, 'exam_periods'),
+      (snap) => {
+        const periods: ExamPeriod[] = snap.docs.map((d) => ({
+          ...(d.data() as Omit<ExamPeriod, 'id'>),
+          id: d.id,
+        }));
+        setIsExamPeriodActive(Boolean(findRunningExamPeriod(periods)));
+      },
+      () => setIsExamPeriodActive(false)
+    );
+    return () => unsub();
+  }, []);
 
   // Co-teacher confirmation popup state
   const [showCoTeacherModal, setShowCoTeacherModal] = useState(false);
@@ -568,8 +590,114 @@ export default function GuruDashboard() {
   // Sort attendance records ascending by check-in time
   const sortedRecords = [...attendanceRecords].sort((a, b) => a.time.localeCompare(b.time));
 
+  const hourNow = new Date().getHours();
+  const greeting =
+    hourNow < 11 ? 'Selamat Pagi' : hourNow < 15 ? 'Selamat Siang' : hourNow < 18 ? 'Selamat Sore' : 'Selamat Malam';
+
+  const mobileGuruMenus = [
+    { title: 'Scan Wajah', path: '/guru/absensi/scan', icon: ScanFace, iconBg: 'bg-emerald-100 text-emerald-700', badge: '' },
+    { title: 'Santri', path: '/guru/santri', icon: Users, iconBg: 'bg-sky-100 text-sky-700', badge: '' },
+    { title: 'Ujian', path: '/guru/ujian', icon: ClipboardList, iconBg: 'bg-indigo-100 text-indigo-700', badge: isExamPeriodActive ? 'Aktif' : 'Tutup' },
+    { title: 'Rapot', path: '/guru/rapot', icon: Award, iconBg: 'bg-violet-100 text-[#5A29D6]', badge: '' },
+    { title: 'Materi', path: '/guru/materi', icon: BookOpen, iconBg: 'bg-teal-100 text-teal-700', badge: '' },
+    { title: 'Rekap', path: '/guru/rekap', icon: FileBarChart, iconBg: 'bg-amber-100 text-amber-700', badge: '' },
+  ];
+
   return (
-    <div className="space-y-6">
+    <div className="space-y-5 md:space-y-6">
+      {/* ── MOBILE HERO HEADER & QUICK MENU (Wali Santri Style) ── */}
+      <div className="md:hidden">
+        <div className="bg-gradient-to-br from-[#3B0D8C] via-[#5A29D6] to-[#7C3AED] px-4 pt-notch pb-16">
+          <div className="flex items-center justify-between mb-2">
+            <p className="text-purple-200 text-xs font-semibold">{greeting} 👋</p>
+            <span className="px-2.5 py-1 rounded-full bg-white/15 border border-white/20 text-[10px] font-black tracking-wider uppercase text-emerald-300">
+              {teacherData?.className || 'Portal Guru'}
+            </span>
+          </div>
+
+          <div className="flex items-end justify-between gap-3">
+            <div className="min-w-0 flex-1">
+              <h1 className="text-lg font-black text-white leading-tight">
+                Ustadz/ah<br />
+                <span className="block truncate">{teacherData?.name || userData?.username || 'Guru TPQ'}</span>
+              </h1>
+              <p className="text-purple-300 text-xs mt-1 font-medium">
+                {getIndonesianDateString()}
+              </p>
+            </div>
+            <div
+              className={`flex-shrink-0 rounded-2xl px-3 py-2 text-center min-w-[76px] ${
+                classStatus === 'SEDANG_BERLANGSUNG'
+                  ? 'bg-emerald-500/25 border border-emerald-400/40'
+                  : classStatus === 'SELESAI'
+                    ? 'bg-blue-500/25 border border-blue-400/40'
+                    : 'bg-white/10 border border-white/20'
+              }`}
+            >
+              <p className="text-[9px] text-white/65 font-bold uppercase tracking-wide">Kelas</p>
+              <p className="text-xs font-black mt-0.5 text-white">
+                {classStatus === 'SEDANG_BERLANGSUNG' ? 'Dibuka' : classStatus === 'SELESAI' ? 'Selesai' : 'Belum'}
+              </p>
+            </div>
+          </div>
+        </div>
+
+        {/* Overlapping Summary Card */}
+        <div className="-mt-11 mx-4 bg-white rounded-3xl p-4 shadow-lg border border-gray-100">
+          <div className="grid grid-cols-3 divide-x divide-gray-100 text-center">
+            <div className="px-2">
+              <p className="text-[10px] font-bold text-slate-400 uppercase">Hadir</p>
+              <p className="text-xl font-black text-emerald-600 mt-0.5">{presentToday}</p>
+              <p className="text-[10px] text-slate-400 font-semibold">{hadirPercent}%</p>
+            </div>
+            <div className="px-2">
+              <p className="text-[10px] font-bold text-slate-400 uppercase">Belum</p>
+              <p className="text-xl font-black text-orange-500 mt-0.5">{belumAbsen}</p>
+              <p className="text-[10px] text-slate-400 font-semibold">{belumAbsenPercent}%</p>
+            </div>
+            <div className="px-2">
+              <p className="text-[10px] font-bold text-slate-400 uppercase">Izin/Sakit</p>
+              <p className="text-xl font-black text-sky-600 mt-0.5">{izinSakit}</p>
+              <p className="text-[10px] text-slate-400 font-semibold">{izinSakitPercent}%</p>
+            </div>
+          </div>
+        </div>
+
+        {/* Mobile Menu Grid (Icon + Label, persis seperti Wali Santri) */}
+        <div className="mx-4 mt-4">
+          <p className="text-xs font-black text-gray-700 mb-2.5">Menu Pengajar</p>
+          <div className="grid grid-cols-3 gap-2.5">
+            {mobileGuruMenus.map((item) => (
+              <button
+                key={item.title}
+                type="button"
+                onClick={() => navigate(item.path)}
+                className="bg-white rounded-2xl py-3 px-2 border border-gray-100 shadow-sm hover:border-[#5A29D6]/40 hover:shadow-md transition-all flex flex-col items-center justify-center gap-1.5 cursor-pointer active:scale-95 relative"
+              >
+                <div className={`relative w-11 h-11 rounded-2xl flex items-center justify-center ${item.iconBg}`}>
+                  <item.icon className="w-5 h-5" />
+                  {item.badge === 'Aktif' && (
+                    <span className="absolute -top-1.5 -right-2 px-1.5 py-0.5 rounded-full bg-emerald-500 text-white text-[8px] font-black uppercase shadow">
+                      Aktif
+                    </span>
+                  )}
+                  {item.badge === 'Tutup' && (
+                    <span className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-slate-200 text-slate-600 flex items-center justify-center shadow">
+                      <Lock className="w-2.5 h-2.5" />
+                    </span>
+                  )}
+                </div>
+                <span className="text-[11px] font-extrabold text-gray-800 truncate max-w-full">
+                  {item.title}
+                </span>
+              </button>
+            ))}
+          </div>
+        </div>
+      </div>
+
+      {/* Main Content Container (padded on mobile, edge-free on desktop) */}
+      <div className="px-4 md:px-0 space-y-6">
       {/* Testing Mode Banner */}
       {scheduleOverride && (
         <div className="flex items-center gap-3 bg-amber-50 border border-amber-300 rounded-2xl px-5 py-3">
@@ -581,8 +709,8 @@ export default function GuruDashboard() {
         </div>
       )}
 
-      {/* ─── Header & Salutation ─── */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+      {/* ─── Header & Salutation (Desktop) ─── */}
+      <div className="hidden md:flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
           <h2 className="text-3xl font-extrabold tracking-tight text-[#2E0B85] flex items-center gap-2">
             Assalamu'alaikum, {teacherData?.name || userData?.username || 'GURU'} 👋
@@ -895,6 +1023,7 @@ export default function GuruDashboard() {
           </div>
         </div>
       )}
+      </div>
     </div>
   );
 }

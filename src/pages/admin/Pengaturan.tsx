@@ -1,17 +1,20 @@
 import React, { useState, useEffect } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Button } from '@/components/ui/button';
-import { Settings, Save, Lock, Building, FlaskConical, Trash2, RefreshCw, Play, Volume2, UploadCloud, Image as ImageIcon, ShieldAlert, UserCheck, Shield } from '@/components/VadivamIcons';
+import { Settings, Save, Lock, Building, FlaskConical, Trash2, RefreshCw, Play, Volume2, UploadCloud, Image as ImageIcon, ShieldAlert, UserCheck, Shield, LogOut } from '@/components/VadivamIcons';
 import { db, storage } from '@/lib/firebase';
 import { doc, getDoc, setDoc, updateDoc, onSnapshot, collection, getDocs, deleteDoc, query, where } from 'firebase/firestore';
 import { ref, deleteObject } from 'firebase/storage';
 import { useAlertConfirm } from '@/components/AlertConfirm';
 import ImageCropperLandscape from '@/components/ImageCropperLandscape';
+import AccountSwitcher from '@/components/AccountSwitcher';
 import { useAuthStore } from '@/store/authStore';
 import { uploadFileToCloudinary } from '@/lib/cloudinaryUpload';
-import { signInWithVirtualAuth, syncCurrentAuthPassword } from '@/lib/authHelper';
+import { signInWithVirtualAuth, syncCurrentAuthPassword, getHomePathForRole } from '@/lib/authHelper';
+import { isNativeApp } from '@/lib/platform';
 
 const getTodayDateString = () => {
   const d = new Date();
@@ -20,7 +23,8 @@ const getTodayDateString = () => {
 
 export default function Pengaturan() {
   const { showAlert, showConfirm } = useAlertConfirm();
-  const { userData } = useAuthStore();
+  const { userData, logout } = useAuthStore();
+  const navigate = useNavigate();
   const isDeveloper = userData?.username === 'kemaldev';
 
   const [loading, setLoading] = useState(true);
@@ -1481,6 +1485,36 @@ export default function Pengaturan() {
           </Card>
         </div>
       )}
+
+      {/* Mobile-only Account Switcher & Logout (since mobile uses Bottom Bar without hamburger) */}
+      <div className="md:hidden space-y-4">
+        <AccountSwitcher variant="card" />
+        <div className="bg-white rounded-3xl p-5 border border-gray-100 shadow-sm flex flex-col items-center">
+          <p className="text-xs text-gray-400 mb-3 text-center">Ingin keluar dari Panel Admin?</p>
+          <button
+            type="button"
+            onClick={async () => {
+              const ok = await showConfirm(
+                'Konfirmasi Keluar',
+                'Apakah Anda yakin ingin keluar dari aplikasi?',
+                { confirmText: 'Keluar', isDestructive: true }
+              );
+              if (ok) {
+                const nextActive = logout();
+                if (nextActive) {
+                  navigate(getHomePathForRole(nextActive.role), { replace: true });
+                } else {
+                  navigate(isNativeApp() ? '/login' : '/', { replace: true });
+                }
+              }
+            }}
+            className="w-full h-11 bg-rose-50 hover:bg-rose-100 text-rose-600 rounded-2xl font-bold text-sm transition-all flex items-center justify-center gap-2 cursor-pointer border border-rose-100"
+          >
+            <LogOut className="w-4 h-4" />
+            Keluar dari Akun
+          </button>
+        </div>
+      </div>
 
       {showHeroCropper && tempHeroImageSrc && (
         <ImageCropperLandscape
