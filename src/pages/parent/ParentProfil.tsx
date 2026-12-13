@@ -7,6 +7,7 @@ import { doc, getDoc, updateDoc, setDoc } from 'firebase/firestore';
 import { UserCircle, Shield, Eye, EyeOff, CheckCircle2, AlertCircle, Edit3, Save, X, Lock, LogOut } from '@/components/VadivamIcons';
 import { useAlertConfirm } from '@/components/AlertConfirm';
 import AccountSwitcher from '@/components/AccountSwitcher';
+import AppInfoCard from '@/components/AppInfoCard';
 import { getHomePathForRole } from '@/lib/authHelper';
 
 export default function ParentProfil() {
@@ -485,6 +486,9 @@ export default function ParentProfil() {
 
         {/* Multi-Account / Sub-Account Card */}
         <AccountSwitcher variant="card" />
+
+        {/* App & Developer Info */}
+        <AppInfoCard />
 
         {/* Logout Card */}
         <div className="bg-white rounded-3xl p-5 border border-gray-100 shadow-sm flex flex-col items-center">

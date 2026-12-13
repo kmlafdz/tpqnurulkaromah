@@ -9,6 +9,7 @@ import ImageCropper from '@/components/ImageCropper';
 import { useAlertConfirm } from '@/components/AlertConfirm';
 import IDCard from '@/components/IDCard';
 import AccountSwitcher from '@/components/AccountSwitcher';
+import AppInfoCard from '@/components/AppInfoCard';
 import { uploadFileToCloudinary } from '@/lib/cloudinaryUpload';
 import { getHomePathForRole } from '@/lib/authHelper';
 import { isNativeApp } from '@/lib/platform';
@@ -246,6 +247,8 @@ export default function Profil() {
           {/* Multi-Account & Logout */}
           <AccountSwitcher variant="card" />
 
+          <AppInfoCard />
+
           <div className="bg-white rounded-3xl p-5 border border-gray-100 shadow-sm flex flex-col items-center">
             <p className="text-xs text-gray-400 mb-3 text-center">Ingin keluar dari Portal Guru?</p>
             <button
@@ -385,6 +388,8 @@ export default function Profil() {
                 )}
               </CardContent>
             </Card>
+
+            <AppInfoCard />
           </div>
         </div>
       </div>

@@ -11,6 +11,7 @@ import { ref, deleteObject } from 'firebase/storage';
 import { useAlertConfirm } from '@/components/AlertConfirm';
 import ImageCropperLandscape from '@/components/ImageCropperLandscape';
 import AccountSwitcher from '@/components/AccountSwitcher';
+import AppInfoCard from '@/components/AppInfoCard';
 import { useAuthStore } from '@/store/authStore';
 import { uploadFileToCloudinary } from '@/lib/cloudinaryUpload';
 import { signInWithVirtualAuth, syncCurrentAuthPassword, getHomePathForRole } from '@/lib/authHelper';
@@ -1485,6 +1486,9 @@ export default function Pengaturan() {
           </Card>
         </div>
       )}
+
+      {/* App & Developer Info (Mobile & Desktop) */}
+      <AppInfoCard />
 
       {/* Mobile-only Account Switcher & Logout (since mobile uses Bottom Bar without hamburger) */}
       <div className="md:hidden space-y-4">
