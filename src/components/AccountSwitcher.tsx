@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
+import { AnimatePresence, motion } from 'framer-motion';
 import {
   Users,
   UserPlus,
@@ -12,6 +13,7 @@ import {
   Lock,
   User,
   RefreshCw,
+  LogOut,
 } from '@/components/VadivamIcons';
 import { useAuthStore, MAX_LINKED_ACCOUNTS, type UserData } from '@/store/authStore';
 import {
@@ -45,6 +47,7 @@ function useAccountSwitcher(onClose?: () => void) {
     switchAccount,
     removeLinkedAccount,
     updateAccountDisplayName,
+    logout,
   } = useAuthStore();
   const { showAlert, showConfirm } = useAlertConfirm();
   const navigate = useNavigate();
@@ -310,6 +313,25 @@ function useAccountSwitcher(onClose?: () => void) {
     </form>
   );
 
+  const handleLogoutActive = async () => {
+    const ok = await showConfirm(
+      'Konfirmasi Keluar',
+      linkedAccounts.length > 1
+        ? `Keluar dari akun "${userData?.displayName || userData?.username}"? Aplikasi akan beralih ke akun tertaut lainnya.`
+        : 'Apakah Anda yakin ingin keluar dari aplikasi?',
+      { confirmText: 'Keluar', isDestructive: true }
+    );
+    if (!ok) return;
+
+    onClose?.();
+    const nextActive = logout();
+    if (nextActive) {
+      navigate(getHomePathForRole(nextActive.role), { replace: true });
+    } else {
+      navigate(isNativeApp() ? '/login' : '/', { replace: true });
+    }
+  };
+
   return {
     linkedAccounts,
     canAddMore,
@@ -318,6 +340,7 @@ function useAccountSwitcher(onClose?: () => void) {
     setErrorMsg,
     renderAccountList,
     renderAddForm,
+    handleLogoutActive,
   };
 }
 
@@ -330,15 +353,24 @@ function AccountSwitcherModalContent({ onClose }: { onClose: () => void }) {
     setErrorMsg,
     renderAccountList,
     renderAddForm,
+    handleLogoutActive,
   } = useAccountSwitcher(onClose);
 
   return (
-    <div
-      className="fixed inset-0 z-[999] bg-black/50 backdrop-blur-xs flex items-center justify-center p-4"
+    <motion.div
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      exit={{ opacity: 0 }}
+      transition={{ duration: 0.2, ease: 'easeOut' }}
+      className="fixed inset-0 z-[999] bg-black/45 backdrop-blur-sm flex items-center justify-center p-4"
       onClick={onClose}
     >
-      <div
-        className="bg-white rounded-3xl w-full max-w-md p-5 shadow-2xl space-y-4 max-h-[85vh] overflow-y-auto"
+      <motion.div
+        initial={{ opacity: 0, scale: 0.88, y: 24 }}
+        animate={{ opacity: 1, scale: 1, y: 0 }}
+        exit={{ opacity: 0, scale: 0.92, y: 16 }}
+        transition={{ type: 'spring', stiffness: 420, damping: 32, mass: 0.8 }}
+        className="bg-white rounded-3xl w-full max-w-md p-5 shadow-2xl space-y-4 max-h-[85vh] overflow-y-auto will-change-transform"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between">
@@ -351,7 +383,7 @@ function AccountSwitcherModalContent({ onClose }: { onClose: () => void }) {
           <button
             type="button"
             onClick={onClose}
-            className="p-1.5 rounded-xl text-slate-400 hover:bg-slate-100 hover:text-slate-600"
+            className="p-1.5 rounded-xl text-slate-400 hover:bg-slate-100 hover:text-slate-600 cursor-pointer"
           >
             <X className="w-5 h-5" />
           </button>
@@ -372,7 +404,7 @@ function AccountSwitcherModalContent({ onClose }: { onClose: () => void }) {
               setShowAddForm(true);
               setErrorMsg('');
             }}
-            className="w-full py-2.5 rounded-xl border border-dashed border-[#5A29D6]/40 text-[#5A29D6] hover:bg-[#5A29D6]/5 text-xs font-bold flex items-center justify-center gap-2 transition-colors"
+            className="w-full py-2.5 rounded-xl border border-dashed border-[#5A29D6]/40 text-[#5A29D6] hover:bg-[#5A29D6]/5 text-xs font-bold flex items-center justify-center gap-2 transition-colors cursor-pointer"
           >
             <UserPlus className="w-4 h-4" />
             Tambah Sub Akun ({linkedAccounts.length}/{MAX_LINKED_ACCOUNTS})
@@ -382,14 +414,30 @@ function AccountSwitcherModalContent({ onClose }: { onClose: () => void }) {
             Batas maksimal {MAX_LINKED_ACCOUNTS} akun telah tercapai.
           </p>
         )}
-      </div>
-    </div>
+
+        <div className="pt-2 border-t border-slate-100">
+          <button
+            type="button"
+            onClick={handleLogoutActive}
+            className="w-full py-2.5 rounded-2xl bg-rose-50 hover:bg-rose-100 text-rose-600 border border-rose-100 text-xs font-bold flex items-center justify-center gap-2 transition-colors active:scale-[0.98] cursor-pointer"
+          >
+            <LogOut className="w-4 h-4" />
+            Keluar dari Akun
+          </button>
+        </div>
+      </motion.div>
+    </motion.div>
   );
 }
 
 export function AccountSwitcherModal({ open, onClose }: AccountSwitcherModalProps) {
-  if (!open || typeof document === 'undefined') return null;
-  return createPortal(<AccountSwitcherModalContent onClose={onClose} />, document.body);
+  if (typeof document === 'undefined') return null;
+  return createPortal(
+    <AnimatePresence>
+      {open && <AccountSwitcherModalContent key="account-switcher-modal" onClose={onClose} />}
+    </AnimatePresence>,
+    document.body
+  );
 }
 
 function AccountSwitcherCard() {
