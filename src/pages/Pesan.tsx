@@ -28,7 +28,7 @@ import {
   Send,
   Trash2,
   X,
-} from 'lucide-react';
+} from '@/components/VadivamIcons';
 
 interface GroupMessageReply {
   id: string;

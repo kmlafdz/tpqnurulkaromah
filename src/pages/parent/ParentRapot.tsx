@@ -11,7 +11,7 @@ import {
   computeRapotStats,
 } from '@/lib/rapotTypes';
 import { exportRapotToDocx, printRapotToPdf } from '@/lib/rapotExporter';
-import { ArrowLeft, Award, Eye, FileText, Loader2, Printer } from 'lucide-react';
+import { ArrowLeft, Award, Eye, FileText, Loader2, Printer } from '@/components/VadivamIcons';
 
 export default function ParentRapot() {
   const { userData } = useAuthStore();

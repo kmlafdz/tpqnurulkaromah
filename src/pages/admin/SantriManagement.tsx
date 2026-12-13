@@ -3,7 +3,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { Plus, Search, Edit, Trash, KeyRound, CheckCircle, XCircle, IdCard, X, Save, GraduationCap, Upload, ScanFace } from 'lucide-react';
+import { Plus, Search, Edit, Trash, KeyRound, CheckCircle, XCircle, IdCard, X, Save, GraduationCap, Upload, ScanFace } from '@/components/VadivamIcons';
 import IDCard from '@/components/IDCard';
 import ImageCropper from '@/components/ImageCropper';
 import FaceEnrollmentModal from '@/components/FaceEnrollmentModal';

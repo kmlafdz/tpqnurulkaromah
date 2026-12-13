@@ -75,7 +75,7 @@ import {
   Trash2,
   User,
   X,
-} from 'lucide-react';
+} from '@/components/VadivamIcons';
 
 const SUBJECT_SUGGESTIONS = [
   'Fiqih',

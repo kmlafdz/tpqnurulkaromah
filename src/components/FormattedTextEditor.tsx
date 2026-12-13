@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Bold, Italic, List, ListOrdered, Underline } from 'lucide-react';
+import { Bold, Italic, List, ListOrdered, Underline } from '@/components/VadivamIcons';
 import { parseFormattedText } from '@/lib/examTypes';
 
 interface FormattedTextEditorProps {

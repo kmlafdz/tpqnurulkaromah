@@ -12,6 +12,8 @@
   },
   "dependencies": {
     "@hookform/resolvers": "^5.4.0",
+    "@iconify-json/vadivam": "^1.2.10",
+    "@iconify/react": "^6.0.5",
     "@radix-ui/react-label": "^2.1.8",
     "@radix-ui/react-slot": "^1.2.4",
     "@tauri-apps/api": "^2.13.0",

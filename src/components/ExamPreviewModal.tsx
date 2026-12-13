@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { X, FileText, Printer, KeyRound, ClipboardList, Loader2 } from 'lucide-react';
+import { X, FileText, Printer, KeyRound, ClipboardList, Loader2 } from '@/components/VadivamIcons';
 import { Button } from '@/components/ui/button';
 import type { ExamDocument } from '@/lib/examTypes';
 import {

@@ -14,7 +14,7 @@ import {
   Clock,
   Save,
   X
-} from 'lucide-react';
+} from '@/components/VadivamIcons';
 import { useAlertConfirm } from '@/components/AlertConfirm';
 
 const MONTH_NAMES = [

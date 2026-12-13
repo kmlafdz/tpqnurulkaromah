@@ -18,7 +18,7 @@ import {
   Info,
   Calendar,
   ArrowLeft
-} from 'lucide-react';
+} from '@/components/VadivamIcons';
 import { jsPDF } from 'jspdf';
 
 interface Payment {

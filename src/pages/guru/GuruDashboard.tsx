@@ -12,7 +12,7 @@ import {
   Users,
   Loader2,
   ScanFace
-} from 'lucide-react';
+} from '@/components/VadivamIcons';
 import { useAuthStore } from '@/store/authStore';
 import { db } from '@/lib/firebase';
 import { doc, getDoc, setDoc, collection, query, where, onSnapshot, updateDoc, serverTimestamp } from 'firebase/firestore';

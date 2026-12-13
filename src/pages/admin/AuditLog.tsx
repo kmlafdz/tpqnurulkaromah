@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react';
 import { Card } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
-import { Search, History, Trash } from 'lucide-react';
+import { Search, History, Trash } from '@/components/VadivamIcons';
 import { db } from '@/lib/firebase';
 import { 
   collection, 

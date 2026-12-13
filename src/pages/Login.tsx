@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { User, Lock, Eye, EyeOff, ArrowRight, Shield, ArrowLeft } from 'lucide-react';
+import { User, Lock, Eye, EyeOff, ArrowRight, Shield, ArrowLeft } from '@/components/VadivamIcons';
 import { useAuthStore } from '@/store/authStore';
 import { auth } from '@/lib/firebase';
 import { onAuthStateChanged } from 'firebase/auth';

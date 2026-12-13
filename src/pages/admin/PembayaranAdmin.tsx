@@ -32,7 +32,7 @@ import {
   CalendarDays,
   FileText,
   Info
-} from 'lucide-react';
+} from '@/components/VadivamIcons';
 import { useAlertConfirm } from '@/components/AlertConfirm';
 import { jsPDF } from 'jspdf';
 

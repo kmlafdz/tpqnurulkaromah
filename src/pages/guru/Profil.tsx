@@ -3,7 +3,7 @@ import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/com
 import { useAuthStore } from '@/store/authStore';
 import { db } from '@/lib/firebase';
 import { doc, onSnapshot, updateDoc } from 'firebase/firestore';
-import { Upload, User, BookOpen, MapPin, Phone, Award } from 'lucide-react';
+import { Upload, User, BookOpen, MapPin, Phone, Award } from '@/components/VadivamIcons';
 import ImageCropper from '@/components/ImageCropper';
 import { useAlertConfirm } from '@/components/AlertConfirm';
 import IDCard from '@/components/IDCard';

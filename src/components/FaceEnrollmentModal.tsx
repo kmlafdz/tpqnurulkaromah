@@ -3,7 +3,7 @@ import {
   X, Camera, CheckCircle2, AlertTriangle, Trash2, 
   RotateCcw, Sparkles, ShieldCheck, User, VideoOff,
   SwitchCamera
-} from 'lucide-react';
+} from '@/components/VadivamIcons';
 import { Button } from '@/components/ui/button';
 import { db } from '@/lib/firebase';
 import { doc, getDoc, setDoc, deleteDoc, serverTimestamp } from 'firebase/firestore';

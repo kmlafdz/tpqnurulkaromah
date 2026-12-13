@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { Users, GraduationCap, BookOpen } from 'lucide-react';
+import { Users, GraduationCap, BookOpen } from '@/components/VadivamIcons';
 import { db } from '@/lib/firebase';
 import { collection, query, where, onSnapshot } from 'firebase/firestore';
 import DailyStatsChart from '@/components/DailyStatsChart';

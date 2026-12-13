@@ -5,7 +5,7 @@ import {
   BookOpen, Compass, Target, GraduationCap,
   MapPin, Mail, Phone, Clock, ArrowRight, Menu, X, ExternalLink,
   Calendar, Check, ChevronLeft, ChevronRight, Image as ImageIcon, Download, Smartphone
-} from 'lucide-react';
+} from '@/components/VadivamIcons';
 import { db } from '@/lib/firebase';
 import { doc, onSnapshot, collection, updateDoc } from 'firebase/firestore';
 

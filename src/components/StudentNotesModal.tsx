@@ -15,7 +15,7 @@ import { useAlertConfirm } from '@/components/AlertConfirm';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { Loader2, MessageSquareText, Send, Trash2, X } from 'lucide-react';
+import { Loader2, MessageSquareText, Send, Trash2, X } from '@/components/VadivamIcons';
 
 export interface StudentNote {
   id: string;

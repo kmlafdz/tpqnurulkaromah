@@ -12,7 +12,7 @@ import {
   Filter,
   TrendingUp,
   XCircle,
-} from 'lucide-react';
+} from '@/components/VadivamIcons';
 
 const MONTH_ID = ['Januari','Februari','Maret','April','Mei','Juni',
                   'Juli','Agustus','September','Oktober','November','Desember'];

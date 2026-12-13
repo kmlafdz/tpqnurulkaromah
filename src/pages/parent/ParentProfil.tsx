@@ -4,7 +4,7 @@ import { isNativeApp } from '@/lib/platform';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { db } from '@/lib/firebase';
 import { doc, getDoc, updateDoc, setDoc } from 'firebase/firestore';
-import { UserCircle, Shield, Eye, EyeOff, CheckCircle2, AlertCircle, Edit3, Save, X, Lock, LogOut } from 'lucide-react';
+import { UserCircle, Shield, Eye, EyeOff, CheckCircle2, AlertCircle, Edit3, Save, X, Lock, LogOut } from '@/components/VadivamIcons';
 import { useAlertConfirm } from '@/components/AlertConfirm';
 
 export default function ParentProfil() {

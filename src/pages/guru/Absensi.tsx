@@ -5,7 +5,7 @@ import {
   QrCode, ClipboardList, CheckCircle2, Lock, XCircle,
   Users, UserCheck, UserX, Clock, ChevronRight, ScanLine,
   TriangleAlert, X, ArrowLeft, MapPin, ShieldCheck, ShieldX, ScanFace
-} from 'lucide-react';
+} from '@/components/VadivamIcons';
 import { db } from '@/lib/firebase';
 import { sendPushNotification } from '@/lib/pushSender';
 import {

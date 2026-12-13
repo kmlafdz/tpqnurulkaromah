@@ -59,7 +59,7 @@ import {
   Undo2,
   UploadCloud,
   X,
-} from 'lucide-react';
+} from '@/components/VadivamIcons';
 
 export interface MaterialCategory {
   id: string;

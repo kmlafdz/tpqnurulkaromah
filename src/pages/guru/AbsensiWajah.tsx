@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import {
   Clock, ArrowLeft, Play, Pause, CheckCircle2, AlertTriangle,
   Sliders, QrCode, RefreshCw, Sparkles, Check, HelpCircle, UserPlus
-} from 'lucide-react';
+} from '@/components/VadivamIcons';
 import { Button } from '@/components/ui/button';
 import { db } from '@/lib/firebase';
 import {

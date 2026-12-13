@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { useAuthStore } from '@/store/authStore';
 import { db } from '@/lib/firebase';
 import { collection, query, where, onSnapshot } from 'firebase/firestore';
-import { TrendingUp, Award, ArrowLeft } from 'lucide-react';
+import { TrendingUp, Award, ArrowLeft } from '@/components/VadivamIcons';
 
 const MONTH_ID = ['Jan','Feb','Mar','Apr','Mei','Jun','Jul','Agu','Sep','Okt','Nov','Des'];
 const MONTH_LONG = ['Januari','Februari','Maret','April','Mei','Juni',

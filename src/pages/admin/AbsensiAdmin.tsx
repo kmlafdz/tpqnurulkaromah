@@ -11,7 +11,7 @@ import {
   ShieldCheck, 
   ShieldX, 
   AlertCircle
-} from 'lucide-react';
+} from '@/components/VadivamIcons';
 import { db } from '@/lib/firebase';
 import { 
   collection, 

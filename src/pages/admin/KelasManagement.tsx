@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { Card } from '@/components/ui/card';
-import { School } from 'lucide-react';
+import { School } from '@/components/VadivamIcons';
 import { db } from '@/lib/firebase';
 import { collection, onSnapshot, doc, setDoc, query, where } from 'firebase/firestore';
 

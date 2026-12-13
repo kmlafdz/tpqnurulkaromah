@@ -20,7 +20,7 @@ import {
   Link2,
   Loader2,
   Search,
-} from 'lucide-react';
+} from '@/components/VadivamIcons';
 
 function isEditorDoc(item: MaterialItem): boolean {
   return item.contentType === 'editor' || Boolean(item.contentHtml);

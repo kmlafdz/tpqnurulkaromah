@@ -19,7 +19,7 @@ import {
   Lock,
   BookOpen,
   MessageCircle
-} from 'lucide-react';
+} from '@/components/VadivamIcons';
 import { Button } from '@/components/ui/button';
 import { db } from '@/lib/firebase';
 import { collection, doc, onSnapshot } from 'firebase/firestore';

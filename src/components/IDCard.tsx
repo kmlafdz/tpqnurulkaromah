@@ -2,7 +2,7 @@ import { useRef, useState, useEffect } from 'react';
 import { QRCodeCanvas } from 'qrcode.react';
 import html2canvas from 'html2canvas';
 import { Button } from '@/components/ui/button';
-import { Download } from 'lucide-react';
+import { Download } from '@/components/VadivamIcons';
 import { useAlertConfirm } from './AlertConfirm';
 
 interface IDCardProps {

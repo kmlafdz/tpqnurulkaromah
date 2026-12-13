@@ -1,5 +1,5 @@
 import React, { createContext, useContext, useState, useRef } from 'react';
-import { AlertCircle, CheckCircle, Info, HelpCircle } from 'lucide-react';
+import { AlertCircle, CheckCircle, Info, HelpCircle } from '@/components/VadivamIcons';
 
 interface AlertConfirmContextType {
   showAlert: (title: string, message: string, type?: 'info' | 'success' | 'warning' | 'error') => Promise<void>;

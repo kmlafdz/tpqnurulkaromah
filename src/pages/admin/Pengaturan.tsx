@@ -3,7 +3,7 @@ import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/com
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Button } from '@/components/ui/button';
-import { Settings, Save, Lock, Building, FlaskConical, Trash2, RefreshCw, Play, Volume2, UploadCloud, Image as ImageIcon, ShieldAlert, UserCheck, Shield } from 'lucide-react';
+import { Settings, Save, Lock, Building, FlaskConical, Trash2, RefreshCw, Play, Volume2, UploadCloud, Image as ImageIcon, ShieldAlert, UserCheck, Shield } from '@/components/VadivamIcons';
 import { db, storage } from '@/lib/firebase';
 import { doc, getDoc, setDoc, updateDoc, onSnapshot, collection, getDocs, deleteDoc, query, where } from 'firebase/firestore';
 import { ref, deleteObject } from 'firebase/storage';

@@ -29,7 +29,7 @@ import {
   Send,
   Trash2,
   Users,
-} from 'lucide-react';
+} from '@/components/VadivamIcons';
 
 export interface AdminAnnouncement {
   id: string;

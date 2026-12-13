@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Award, FileText, Loader2, Printer, X } from 'lucide-react';
+import { Award, FileText, Loader2, Printer, X } from '@/components/VadivamIcons';
 import { Button } from '@/components/ui/button';
 import type { RapotDocument } from '@/lib/rapotTypes';
 import {

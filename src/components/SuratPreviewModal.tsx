@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { FileText, Loader2, Mail, Printer, X } from 'lucide-react';
+import { FileText, Loader2, Mail, Printer, X } from '@/components/VadivamIcons';
 import { Button } from '@/components/ui/button';
 import type { LetterDocument } from '@/lib/suratTypes';
 import {

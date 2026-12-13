@@ -6,7 +6,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { useAuthStore } from '@/store/authStore';
-import { UploadCloud, LogOut } from 'lucide-react';
+import { UploadCloud, LogOut } from '@/components/VadivamIcons';
 import ImageCropper from '@/components/ImageCropper';
 import { useAlertConfirm } from '@/components/AlertConfirm';
 import { uploadFileToCloudinary } from '@/lib/cloudinaryUpload';

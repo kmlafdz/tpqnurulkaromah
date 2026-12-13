@@ -43,7 +43,7 @@ import {
   Upload,
   User,
   X,
-} from 'lucide-react';
+} from '@/components/VadivamIcons';
 
 async function compressSignaturePng(file: File): Promise<string> {
   return new Promise((resolve, reject) => {

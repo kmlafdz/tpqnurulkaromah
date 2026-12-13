@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
-import { FileText, Table as TableIcon, FileBarChart } from 'lucide-react';
+import { FileText, Table as TableIcon, FileBarChart } from '@/components/VadivamIcons';
 import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { db } from '@/lib/firebase';

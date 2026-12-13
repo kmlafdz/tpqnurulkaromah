@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardFooter, CardHeader, CardTitle } from '@/components/ui/card';
-import { ZoomIn, ZoomOut, Move, Check, X } from 'lucide-react';
+import { ZoomIn, ZoomOut, Move, Check, X } from '@/components/VadivamIcons';
 
 interface ImageCropperLandscapeProps {
   imageSrc: string;

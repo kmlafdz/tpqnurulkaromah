@@ -26,7 +26,7 @@ import {
   Search,
   BookOpen,
   X
-} from 'lucide-react';
+} from '@/components/VadivamIcons';
 import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { useAlertConfirm } from '@/components/AlertConfirm';

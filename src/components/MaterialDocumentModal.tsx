@@ -9,7 +9,7 @@ import {
 } from '@/lib/materiExporter';
 import type { MaterialItem } from '@/pages/guru/Materi';
 import { Button } from '@/components/ui/button';
-import { Download, FileText, Loader2, Printer, X } from 'lucide-react';
+import { Download, FileText, Loader2, Printer, X } from '@/components/VadivamIcons';
 
 interface MaterialDocumentModalProps {
   item: MaterialItem | null;

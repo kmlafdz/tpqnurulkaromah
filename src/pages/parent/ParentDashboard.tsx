@@ -19,7 +19,7 @@ import {
   Bell,
   X,
   ChevronRight,
-} from 'lucide-react';
+} from '@/components/VadivamIcons';
 import type { StudentNote } from '@/components/StudentNotesModal';
 import type { AdminAnnouncement } from '@/components/AdminInfoPanel';
 

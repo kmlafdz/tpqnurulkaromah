@@ -59,7 +59,7 @@ import {
   Sparkles,
   Trash2,
   Users,
-} from 'lucide-react';
+} from '@/components/VadivamIcons';
 
 interface StudentRecord {
   id: string;

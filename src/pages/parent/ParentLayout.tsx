@@ -23,7 +23,7 @@ import {
   BookOpen,
   Lock,
   CalendarDays
-} from 'lucide-react';
+} from '@/components/VadivamIcons';
 
 import { useAlertConfirm } from '@/components/AlertConfirm';
 import { autoCloseExpiredSessions } from '@/lib/sessionHelper';
