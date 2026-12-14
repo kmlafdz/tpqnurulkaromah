@@ -58,7 +58,30 @@ interface RunStyle {
   underline?: boolean;
   sizeHalfPt?: number;
   fontFamily?: string;
+  color?: string;
   rtl?: boolean;
+}
+
+function cssColorToDocxHex(raw?: string | null): string | undefined {
+  if (!raw) return undefined;
+  const val = raw.trim().toLowerCase();
+  if (!val) return undefined;
+  if (val.startsWith('#')) {
+    const hex = val.slice(1);
+    if (hex.length === 3 && /^[0-9a-f]{3}$/.test(hex)) {
+      return (hex[0] + hex[0] + hex[1] + hex[1] + hex[2] + hex[2]).toUpperCase();
+    }
+    if (hex.length === 6 && /^[0-9a-f]{6}$/.test(hex)) {
+      return hex.toUpperCase();
+    }
+    return undefined;
+  }
+  const rgbMatch = val.match(/^rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/);
+  if (rgbMatch) {
+    const toHex = (n: string) => Math.max(0, Math.min(255, Number(n))).toString(16).padStart(2, '0');
+    return `${toHex(rgbMatch[1])}${toHex(rgbMatch[2])}${toHex(rgbMatch[3])}`.toUpperCase();
+  }
+  return undefined;
 }
 
 function mapExecFontSizeToHalfPt(sizeAttr: string | null): number | undefined {
@@ -95,6 +118,7 @@ function buildXmlRun(text: string, style: RunStyle): string {
     style.bold ? '<w:b/><w:bCs/>' : '',
     style.italic ? '<w:i/><w:iCs/>' : '',
     style.underline ? '<w:u w:val="single"/>' : '',
+    style.color ? `<w:color w:val="${style.color}"/>` : '',
     isArabic ? '<w:rtl/>' : '',
     `<w:sz w:val="${size}"/><w:szCs w:val="${size}"/>`,
   ]
@@ -132,6 +156,9 @@ function collectRunsFromNode(node: Node, style: RunStyle): string[] {
 
   const mappedSize = mapExecFontSizeToHalfPt(el.getAttribute('size'));
   if (mappedSize) nextStyle.sizeHalfPt = mappedSize;
+
+  const parsedColor = cssColorToDocxHex(el.getAttribute('color') || el.style?.color);
+  if (parsedColor) nextStyle.color = parsedColor;
 
   el.childNodes.forEach((child) => {
     runs.push(...collectRunsFromNode(child, nextStyle));

@@ -158,6 +158,7 @@ export default function MateriPage() {
   const [savingEditor, setSavingEditor] = useState(false);
   const [selectedFontFamily, setSelectedFontFamily] = useState('Times New Roman');
   const [selectedFontSize, setSelectedFontSize] = useState('3');
+  const [selectedTextColor, setSelectedTextColor] = useState('#0f172a');
   const editorRef = useRef<HTMLDivElement | null>(null);
   const savedRangeRef = useRef<Range | null>(null);
 
@@ -499,6 +500,20 @@ export default function MateriPage() {
     restoreEditorSelection();
     document.execCommand(cmd, false, value);
     saveEditorSelection();
+  };
+
+  const insertTabSpaces = () => {
+    restoreEditorSelection();
+    document.execCommand('insertHTML', false, '&nbsp;&nbsp;&nbsp;&nbsp;');
+    saveEditorSelection();
+  };
+
+  const handleEditorKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (e.key === 'Tab') {
+      e.preventDefault();
+      document.execCommand('insertHTML', false, '&nbsp;&nbsp;&nbsp;&nbsp;');
+      saveEditorSelection();
+    }
   };
 
   const insertArabicBlock = () => {
@@ -1174,6 +1189,71 @@ export default function MateriPage() {
 
                   <span className="w-px h-5 bg-slate-300 mx-1" />
 
+                  {/* Text Color Swatches & Custom Picker */}
+                  <div className="flex items-center gap-1" title="Warna Teks">
+                    {[
+                      { hex: '#0f172a', label: 'Hitam' },
+                      { hex: '#dc2626', label: 'Merah' },
+                      { hex: '#2563eb', label: 'Biru' },
+                      { hex: '#16a34a', label: 'Hijau' },
+                      { hex: '#7c3aed', label: 'Ungu' },
+                      { hex: '#ea580c', label: 'Oranye' },
+                    ].map((c) => (
+                      <button
+                        key={c.hex}
+                        type="button"
+                        onMouseDown={(e) => {
+                          e.preventDefault();
+                          setSelectedTextColor(c.hex);
+                          execEditorCmd('foreColor', c.hex);
+                        }}
+                        title={`Warna Teks: ${c.label}`}
+                        className={`w-5 h-5 rounded-full border transition-transform hover:scale-110 cursor-pointer ${
+                          selectedTextColor.toLowerCase() === c.hex
+                            ? 'ring-2 ring-offset-1 ring-[#5A29D6] border-white'
+                            : 'border-slate-300'
+                        }`}
+                        style={{ backgroundColor: c.hex }}
+                      />
+                    ))}
+                    <label
+                      onMouseDown={saveEditorSelection}
+                      title="Pilih Warna Teks Kustom"
+                      className="relative flex items-center justify-center w-7 h-7 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 cursor-pointer ml-0.5"
+                    >
+                      <span
+                        className="text-xs font-black leading-none"
+                        style={{ color: selectedTextColor, borderBottom: `2.5px solid ${selectedTextColor}` }}
+                      >
+                        A
+                      </span>
+                      <input
+                        type="color"
+                        value={selectedTextColor}
+                        onChange={(e) => {
+                          const color = e.target.value;
+                          setSelectedTextColor(color);
+                          execEditorCmd('foreColor', color);
+                        }}
+                        className="absolute inset-0 opacity-0 w-full h-full cursor-pointer"
+                      />
+                    </label>
+                  </div>
+
+                  <button
+                    type="button"
+                    onMouseDown={(e) => {
+                      e.preventDefault();
+                      insertTabSpaces();
+                    }}
+                    className="px-2 py-1 rounded-lg hover:bg-slate-200/70 text-slate-700 text-xs font-bold border border-slate-200 bg-white cursor-pointer"
+                    title="Sisipkan Tab (4 Spasi) — atau tekan tombol Tab"
+                  >
+                    Tab ⇥
+                  </button>
+
+                  <span className="w-px h-5 bg-slate-300 mx-1" />
+
                   <button
                     type="button"
                     onMouseDown={(e) => {
@@ -1349,6 +1429,7 @@ export default function MateriPage() {
                       ref={editorRef}
                       contentEditable
                       suppressContentEditableWarning
+                      onKeyDown={handleEditorKeyDown}
                       onMouseUp={saveEditorSelection}
                       onKeyUp={saveEditorSelection}
                       onBlur={saveEditorSelection}

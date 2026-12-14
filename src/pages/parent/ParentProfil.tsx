@@ -3,8 +3,8 @@ import { useAuthStore } from '@/store/authStore';
 import { isNativeApp } from '@/lib/platform';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { db } from '@/lib/firebase';
-import { doc, getDoc, updateDoc, setDoc } from 'firebase/firestore';
-import { UserCircle, Shield, Eye, EyeOff, CheckCircle2, AlertCircle, Edit3, Save, X, Lock, LogOut } from '@/components/VadivamIcons';
+import { collection, doc, getDoc, getDocs, updateDoc, setDoc } from 'firebase/firestore';
+import { UserCircle, Shield, Eye, EyeOff, CheckCircle2, AlertCircle, Edit3, Save, X, Lock, LogOut, Repeat } from '@/components/VadivamIcons';
 import { useAlertConfirm } from '@/components/AlertConfirm';
 import AccountSwitcher from '@/components/AccountSwitcher';
 import AppInfoCard from '@/components/AppInfoCard';
@@ -53,6 +53,41 @@ export default function ParentProfil() {
   const [showConfirm, setShowConfirm] = useState(false);
   const [savingPassword, setSavingPassword] = useState(false);
   const [passwordMessage, setPasswordMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+
+  // Class transfer states (1-month cooldown)
+  const [availableClasses, setAvailableClasses] = useState<string[]>([
+    'KELAS A',
+    'KELAS B',
+    'KELAS C',
+    'KELAS D',
+    'KELAS E',
+  ]);
+  const [targetClass, setTargetClass] = useState('');
+  const [transferringClass, setTransferringClass] = useState(false);
+  const [classMessage, setClassMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+
+  const getFriendlyClassName = (className: string) => {
+    switch (className?.toUpperCase()) {
+      case 'KELAS A': return 'Kelas A (Sore)';
+      case 'KELAS B': return 'Kelas B (Sore)';
+      case 'KELAS C': return 'Kelas C (Sore)';
+      case 'KELAS D': return 'Kelas D (Malam)';
+      case 'KELAS E': return 'Kelas E (Malam)';
+      default: return className;
+    }
+  };
+
+  useEffect(() => {
+    getDocs(collection(db, 'classes'))
+      .then((snap) => {
+        const names = snap.docs
+          .map((d) => String(d.data()?.name || d.id || '').trim().toUpperCase())
+          .filter(Boolean)
+          .sort();
+        if (names.length > 0) setAvailableClasses(names);
+      })
+      .catch(() => {});
+  }, []);
 
   // Load student profile
   const fetchStudentData = async () => {
@@ -117,6 +152,82 @@ export default function ParentProfil() {
     const lastUpdate = new Date(studentData.lastProfileUpdate);
     const nextUpdate = new Date(lastUpdate.getTime() + 30 * 24 * 60 * 60 * 1000);
     return `Profil Anda baru saja diperbarui pada ${lastUpdate.toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' })}. Anda dapat memperbarui profil kembali setelah ${nextUpdate.toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' })} (1 bulan sekali).`;
+  };
+
+  // Class transfer 1-month (30-day) cooldown
+  const checkCanTransferClass = () => {
+    if (!studentData?.lastClassTransfer) return true;
+    const lastTransfer = new Date(studentData.lastClassTransfer);
+    const diffMs = Date.now() - lastTransfer.getTime();
+    const diffDays = diffMs / (1000 * 60 * 60 * 24);
+    return diffDays >= 30;
+  };
+
+  const canTransferClass = checkCanTransferClass();
+
+  const getClassTransferCooldownText = () => {
+    if (!studentData?.lastClassTransfer) return '';
+    const lastTransfer = new Date(studentData.lastClassTransfer);
+    const nextTransfer = new Date(lastTransfer.getTime() + 30 * 24 * 60 * 60 * 1000);
+    return `Pindah kelas terakhir dilakukan pada ${lastTransfer.toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' })}. Anda dapat pindah kelas kembali setelah ${nextTransfer.toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' })} (maksimal 1 bulan sekali).`;
+  };
+
+  const handleClassTransfer = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setClassMessage(null);
+    if (!userData?.username || !studentData) return;
+
+    const currentClass = String(studentData.className || '').trim().toUpperCase();
+    const nextClass = targetClass.trim().toUpperCase();
+
+    if (!canTransferClass) {
+      setClassMessage({ type: 'error', text: getClassTransferCooldownText() });
+      return;
+    }
+    if (!nextClass) {
+      setClassMessage({ type: 'error', text: 'Pilih kelas tujuan terlebih dahulu.' });
+      return;
+    }
+    if (nextClass === currentClass) {
+      setClassMessage({ type: 'error', text: 'Kelas tujuan tidak boleh sama dengan kelas saat ini.' });
+      return;
+    }
+
+    const ok = await askConfirm(
+      'Konfirmasi Pindah Kelas',
+      `Yakin ingin memindahkan ${studentData.name || 'santri'} dari ${getFriendlyClassName(currentClass || '-')} ke ${getFriendlyClassName(nextClass)}? Opsi pindah kelas hanya dapat dilakukan 1 bulan sekali.`,
+      { confirmText: 'Ya, Pindah Kelas' }
+    );
+    if (!ok) return;
+
+    setTransferringClass(true);
+    try {
+      const nowIso = new Date().toISOString();
+      await updateDoc(doc(db, 'students', userData.username), {
+        className: nextClass,
+        lastClassTransfer: nowIso,
+      });
+
+      const logId = `log_${Date.now()}`;
+      await setDoc(doc(db, 'audit_logs', logId), {
+        action: 'TRANSFER_STUDENT_CLASS',
+        user: `Ortu ${userData.username}`,
+        details: `Santri ${studentData.name || userData.username} (NIS: ${userData.username}) pindah kelas dari ${currentClass || '-'} ke ${nextClass}`,
+        timestamp: nowIso,
+      });
+
+      setClassMessage({
+        type: 'success',
+        text: `Berhasil pindah ke ${getFriendlyClassName(nextClass)}!`,
+      });
+      setTargetClass('');
+      fetchStudentData();
+    } catch (err) {
+      console.error('Gagal pindah kelas:', err);
+      setClassMessage({ type: 'error', text: 'Gagal memproses pindah kelas. Coba lagi.' });
+    } finally {
+      setTransferringClass(false);
+    }
   };
 
   // Profile Update Handler
@@ -391,6 +502,87 @@ export default function ParentProfil() {
                 </div>
               )}
             </div>
+          )}
+        </div>
+
+        {/* Class transfer card (1x per month) */}
+        <div className="bg-white rounded-3xl p-5 border border-gray-100 shadow-sm">
+          <div className="flex items-center justify-between mb-3">
+            <div className="flex items-center gap-2">
+              <Repeat className="w-4 h-4 text-purple-500" />
+              <h3 className="text-sm font-black text-gray-800">Pindah Kelas Santri</h3>
+            </div>
+            <span className="text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-purple-50 text-purple-700 border border-purple-100">
+              1 Bulan Sekali
+            </span>
+          </div>
+
+          <p className="text-xs text-gray-500 mb-4 leading-relaxed">
+            Kelas saat ini:{' '}
+            <span className="font-extrabold text-gray-800">
+              {getFriendlyClassName(studentData?.className || '-')}
+            </span>
+            . Anda dapat memindahkan kelas santri maksimal 1 kali setiap 30 hari.
+          </p>
+
+          {classMessage && (
+            <div className={`flex items-start gap-2 p-3 rounded-2xl mb-4 text-xs font-semibold ${
+              classMessage.type === 'success' ? 'bg-green-50 text-green-700' : 'bg-red-50 text-red-700'
+            }`}>
+              {classMessage.type === 'success' ? (
+                <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
+              ) : (
+                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+              )}
+              <span>{classMessage.text}</span>
+            </div>
+          )}
+
+          {!canTransferClass ? (
+            <div className="space-y-3">
+              <div className="flex items-start gap-2.5 p-3.5 bg-amber-50 border border-amber-200 text-amber-800 rounded-2xl text-xs font-medium leading-relaxed">
+                <AlertCircle className="w-4 h-4 shrink-0 text-amber-600 mt-0.5" />
+                <div>
+                  <p className="font-bold">Pindah Kelas Terkunci</p>
+                  <p className="mt-0.5 text-amber-700">{getClassTransferCooldownText()}</p>
+                </div>
+              </div>
+              <div className="flex items-center justify-center gap-2 p-3 bg-slate-50 border border-slate-200 text-slate-400 rounded-2xl text-xs font-bold select-none cursor-not-allowed">
+                <Lock className="w-4 h-4" />
+                Terkunci (1 Bulan Sekali)
+              </div>
+            </div>
+          ) : (
+            <form onSubmit={handleClassTransfer} className="space-y-3">
+              <div>
+                <label className="text-[11px] font-bold text-gray-500 block mb-1">
+                  Pilih Kelas Tujuan
+                </label>
+                <select
+                  value={targetClass}
+                  onChange={(e) => setTargetClass(e.target.value)}
+                  required
+                  className="w-full h-11 px-4 bg-gray-50 border border-gray-200 rounded-2xl text-sm font-medium focus:outline-none focus:ring-2 focus:ring-[#7C3AED]/35 focus:border-[#7C3AED] transition-all"
+                >
+                  <option value="">-- Pilih Kelas Baru --</option>
+                  {availableClasses
+                    .filter((c) => c !== String(studentData?.className || '').trim().toUpperCase())
+                    .map((cls) => (
+                      <option key={cls} value={cls}>
+                        {getFriendlyClassName(cls)}
+                      </option>
+                    ))}
+                </select>
+              </div>
+              <button
+                type="submit"
+                disabled={transferringClass || !targetClass}
+                className="w-full h-11 bg-gradient-to-r from-[#5A29D6] to-[#7C3AED] text-white rounded-2xl font-bold text-sm shadow-lg shadow-purple-500/20 hover:opacity-95 active:scale-[0.98] disabled:opacity-50 transition-all flex items-center justify-center gap-2 cursor-pointer"
+              >
+                <Repeat className="w-4 h-4" />
+                {transferringClass ? 'Memindahkan...' : 'Pindah Kelas'}
+              </button>
+            </form>
           )}
         </div>
 
