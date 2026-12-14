@@ -811,7 +811,7 @@ export default function LandingPage() {
             {[
               {
                 title: 'Sejarah Singkat',
-                desc: 'Didirikan sejak tahun 2018, berawal dari majelis sederhana hingga kini menjadi lembaga TPQ profesional dengan kurikulum terstruktur dan ratusan santri aktif.',
+                desc: 'Didirikan sejak tahun 2012, berawal dari pembangunan Masjid Nurul Karomah hingga kini membangun lembaga TPQ dengan kurikulum terstruktur dan puluhan santri aktif',
                 icon: BookOpen,
                 color: 'bg-purple-100 text-[#7C3AED] group-hover:bg-[#7C3AED] group-hover:text-white',
                 border: 'hover:border-purple-200'
