@@ -4,6 +4,7 @@ import { AnimatePresence, motion } from 'framer-motion';
 import { isNativeApp } from './lib/platform';
 import { useFcmSync } from './lib/fcm';
 import { AlertConfirmProvider } from './components/AlertConfirm';
+import AppUpdateModal from './components/AppUpdateModal';
 import ScrollToTop from './components/ScrollToTop';
 import Login from './pages/Login';
 import LandingPage from './pages/LandingPage';
@@ -75,6 +76,7 @@ function App() {
       <NativeRouteBridge />
       <ScrollToTop />
       <AlertConfirmProvider>
+        <AppUpdateModal />
         <AnimatePresence>
           {showIntro && (
             <motion.div

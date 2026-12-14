@@ -12,6 +12,7 @@ import android.os.Environment
 import android.os.Handler
 import android.os.Looper
 import android.provider.MediaStore
+import android.provider.Settings
 import android.util.Base64
 import android.widget.Toast
 import androidx.core.app.NotificationCompat
@@ -64,6 +65,9 @@ object TpqFcmBridge {
 
     @JvmStatic
     external fun nativeOnOpenRoute(route: String)
+
+    @JvmStatic
+    external fun nativeOnApkUpdateProgress(payloadJson: String)
 
     fun init(context: Context) {
         appContext = context.applicationContext
@@ -727,6 +731,155 @@ object TpqFcmBridge {
             Handler(Looper.getMainLooper()).post {
                 Toast.makeText(ctx, "Gagal mengunduh file: ${e.message}", Toast.LENGTH_LONG).show()
             }
+            false
+        }
+    }
+
+    private fun emitApkUpdateProgress(
+        progress: Int,
+        downloadedBytes: Long,
+        totalBytes: Long,
+        status: String,
+        message: String = ""
+    ) {
+        try {
+            val obj = JSONObject().apply {
+                put("progress", progress.coerceIn(0, 100))
+                put("downloadedBytes", downloadedBytes)
+                put("totalBytes", totalBytes)
+                put("status", status)
+                put("message", message)
+            }
+            nativeOnApkUpdateProgress(obj.toString())
+        } catch (_: Throwable) {
+        }
+    }
+
+    private fun getCachedUpdateApkFile(context: Context): File {
+        return File(context.cacheDir, "tpq_update.apk")
+    }
+
+    @JvmStatic
+    fun installDownloadedApk(): Boolean {
+        val ctx = appContext ?: return false
+        val apkFile = getCachedUpdateApkFile(ctx)
+        if (!apkFile.exists() || apkFile.length() <= 0L) {
+            emitApkUpdateProgress(0, 0L, 0L, "error", "File pembaruan tidak ditemukan. Silakan unduh ulang.")
+            return false
+        }
+
+        return try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !ctx.packageManager.canRequestPackageInstalls()) {
+                emitApkUpdateProgress(
+                    100,
+                    apkFile.length(),
+                    apkFile.length(),
+                    "permission_required",
+                    "Aktifkan izin 'Instal aplikasi tidak dikenal' untuk TPQ Nurul Karomah, lalu ketuk Pasang Sekarang."
+                )
+                val settingsIntent = Intent(
+                    Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                    Uri.parse("package:${ctx.packageName}")
+                ).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                ctx.startActivity(settingsIntent)
+                return false
+            }
+
+            val apkUri = FileProvider.getUriForFile(ctx, "${ctx.packageName}.fileprovider", apkFile)
+            val installIntent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(apkUri, "application/vnd.android.package-archive")
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            emitApkUpdateProgress(
+                100,
+                apkFile.length(),
+                apkFile.length(),
+                "installing",
+                "Membuka pemasang aplikasi Android..."
+            )
+            ctx.startActivity(installIntent)
+            true
+        } catch (e: Throwable) {
+            emitApkUpdateProgress(
+                100,
+                apkFile.length(),
+                apkFile.length(),
+                "error",
+                "Gagal membuka pemasang: ${e.message}"
+            )
+            false
+        }
+    }
+
+    @JvmStatic
+    fun downloadAndInstallApk(urlStr: String): Boolean {
+        val ctx = appContext ?: return false
+        val apkFile = getCachedUpdateApkFile(ctx)
+        return try {
+            emitApkUpdateProgress(0, 0L, 0L, "downloading", "Menghubungkan ke server pembaruan...")
+
+            val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"
+                instanceFollowRedirects = true
+                connectTimeout = 20000
+                readTimeout = 60000
+            }
+            val code = conn.responseCode
+            if (code !in 200..299) {
+                conn.disconnect()
+                throw IllegalStateException("Server mengembalikan status HTTP $code")
+            }
+
+            val totalBytes = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                conn.contentLengthLong
+            } else {
+                conn.contentLength.toLong()
+            }
+
+            val tempFile = File(ctx.cacheDir, "tpq_update.apk.part")
+            if (tempFile.exists()) tempFile.delete()
+
+            conn.inputStream.use { input ->
+                FileOutputStream(tempFile).use { out ->
+                    val buffer = ByteArray(32 * 1024)
+                    var downloaded = 0L
+                    var lastPct = -1
+                    var lastEmitMs = 0L
+
+                    while (true) {
+                        val read = input.read(buffer)
+                        if (read == -1) break
+                        out.write(buffer, 0, read)
+                        downloaded += read
+
+                        val nowMs = System.currentTimeMillis()
+                        val pct = if (totalBytes > 0L) {
+                            ((downloaded * 100L) / totalBytes).toInt().coerceIn(0, 99)
+                        } else {
+                            0
+                        }
+                        if (pct != lastPct || nowMs - lastEmitMs >= 180L) {
+                            lastPct = pct
+                            lastEmitMs = nowMs
+                            emitApkUpdateProgress(pct, downloaded, totalBytes, "downloading", "Mengunduh pembaruan...")
+                        }
+                    }
+                    out.flush()
+                }
+            }
+            conn.disconnect()
+
+            if (apkFile.exists()) apkFile.delete()
+            if (!tempFile.renameTo(apkFile)) {
+                tempFile.copyTo(apkFile, overwrite = true)
+                tempFile.delete()
+            }
+
+            installDownloadedApk()
+        } catch (e: Throwable) {
+            emitApkUpdateProgress(0, 0L, 0L, "error", "Gagal mengunduh pembaruan: ${e.message}")
             false
         }
     }

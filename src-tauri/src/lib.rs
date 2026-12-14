@@ -247,6 +247,71 @@ async fn download_url_to_downloads(url: String, file_name: String, mime_type: St
   }
 }
 
+#[tauri::command]
+async fn download_and_install_apk(url: String) -> bool {
+  #[cfg(target_os = "android")]
+  {
+    tauri::async_runtime::spawn_blocking(move || {
+      if let (Some(jvm), Some(bridge_cls)) = (ANDROID_JVM.get(), BRIDGE_CLASS.get()) {
+        if let Ok(mut env) = jvm.attach_current_thread() {
+          if let Ok(j_url) = env.new_string(&url) {
+            let cls: &jni::objects::JClass = bridge_cls.as_obj().into();
+            let res = env.call_static_method(
+              cls,
+              "downloadAndInstallApk",
+              "(Ljava/lang/String;)Z",
+              &[jni::objects::JValue::Object(&j_url)],
+            );
+            clear_jni_exception(&mut env);
+            if let Ok(val) = res {
+              return val.z().unwrap_or(false);
+            }
+          }
+        }
+      }
+      false
+    })
+    .await
+    .unwrap_or(false)
+  }
+  #[cfg(not(target_os = "android"))]
+  {
+    let _ = url;
+    false
+  }
+}
+
+#[tauri::command]
+async fn install_downloaded_apk() -> bool {
+  #[cfg(target_os = "android")]
+  {
+    tauri::async_runtime::spawn_blocking(move || {
+      if let (Some(jvm), Some(bridge_cls)) = (ANDROID_JVM.get(), BRIDGE_CLASS.get()) {
+        if let Ok(mut env) = jvm.attach_current_thread() {
+          let cls: &jni::objects::JClass = bridge_cls.as_obj().into();
+          let res = env.call_static_method(
+            cls,
+            "installDownloadedApk",
+            "()Z",
+            &[],
+          );
+          clear_jni_exception(&mut env);
+          if let Ok(val) = res {
+            return val.z().unwrap_or(false);
+          }
+        }
+      }
+      false
+    })
+    .await
+    .unwrap_or(false)
+  }
+  #[cfg(not(target_os = "android"))]
+  {
+    false
+  }
+}
+
 #[cfg(target_os = "android")]
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_com_tpq_nurulkaromah_TpqFcmBridge_nativeInitBridge(
@@ -329,6 +394,24 @@ pub extern "system" fn Java_com_tpq_nurulkaromah_TpqFcmBridge_nativeOnOpenRoute(
   }
 }
 
+#[cfg(target_os = "android")]
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_tpq_nurulkaromah_TpqFcmBridge_nativeOnApkUpdateProgress(
+  mut env: jni::JNIEnv,
+  _class: jni::objects::JClass,
+  payload: jni::objects::JString,
+) {
+  if let Ok(vm) = env.get_java_vm() {
+    let _ = ANDROID_JVM.set(vm);
+  }
+  if let Ok(payload_jstr) = env.get_string(&payload) {
+    let payload_str: String = payload_jstr.into();
+    if let Some(app) = APP_HANDLE.get() {
+      let _ = app.emit("apk-update-progress", payload_str);
+    }
+  }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
   tauri::Builder::default()
@@ -341,7 +424,9 @@ pub fn run() {
       show_chat_notification,
       clear_chat_notifications,
       save_file_to_downloads,
-      download_url_to_downloads
+      download_url_to_downloads,
+      download_and_install_apk,
+      install_downloaded_apk
     ])
     .setup(|app| {
       let handle = app.handle().clone();

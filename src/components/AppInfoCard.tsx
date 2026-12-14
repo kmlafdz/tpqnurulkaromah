@@ -1,4 +1,5 @@
 import { Info, CheckCircle2, ExternalLink } from '@/components/VadivamIcons';
+import { CURRENT_APP_VERSION } from '@/lib/appVersion';
 
 const FEATURES = [
   'Memantau kehadiran harian & ringkasan absensi santri',
@@ -18,7 +19,7 @@ export default function AppInfoCard() {
           <div className="flex items-center gap-2 flex-wrap">
             <h3 className="text-sm font-black text-[#2E0B85] leading-tight">TPQ Nurul Karomah</h3>
             <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-purple-100 text-[#5A29D6]">
-              Versi 1.0.0
+              Versi {CURRENT_APP_VERSION}
             </span>
           </div>
           <p className="text-[11px] text-slate-500 font-medium mt-0.5">
