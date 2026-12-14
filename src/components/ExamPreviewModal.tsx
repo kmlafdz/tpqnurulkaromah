@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import ModalPortal from '@/components/ModalPortal';
 import { X, FileText, Printer, KeyRound, ClipboardList, Loader2 } from '@/components/VadivamIcons';
 import { Button } from '@/components/ui/button';
+import { isNativeApp } from '@/lib/platform';
 import type { ExamDocument } from '@/lib/examTypes';
 import {
   type ExportMode,
@@ -147,7 +148,7 @@ export default function ExamPreviewModal({
               ) : (
                 <Printer className="w-3.5 h-3.5" />
               )}
-              Cetak / Simpan PDF
+              {isNativeApp() ? 'Unduh PDF' : 'Cetak / Simpan PDF'}
             </Button>
 
             <button

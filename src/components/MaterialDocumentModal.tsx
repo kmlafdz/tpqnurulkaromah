@@ -10,6 +10,7 @@ import {
 } from '@/lib/materiExporter';
 import type { MaterialItem } from '@/pages/guru/Materi';
 import { Button } from '@/components/ui/button';
+import { isNativeApp } from '@/lib/platform';
 import { Download, FileText, Loader2, Printer, X } from '@/components/VadivamIcons';
 
 interface MaterialDocumentModalProps {
@@ -111,7 +112,7 @@ export default function MaterialDocumentModal({ item, onClose }: MaterialDocumen
               ) : (
                 <Printer className="w-3.5 h-3.5" />
               )}
-              PDF / Cetak
+              {isNativeApp() ? 'Unduh PDF' : 'PDF / Cetak'}
             </Button>
             <button
               type="button"

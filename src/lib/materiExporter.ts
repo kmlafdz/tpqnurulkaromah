@@ -1,6 +1,6 @@
 import JSZip from 'jszip';
 import { getKopHeaderFromTemplate } from './examExporter';
-import { downloadBlobOrDataUrl } from './downloadFile';
+import { downloadBlobOrDataUrl, printOrDownloadHtmlPdf } from './downloadFile';
 import type { MaterialItem } from '@/pages/guru/Materi';
 
 const ARABIC_REGEX = /[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF\uFB50-\uFDFF\uFE70-\uFEFF]/;
@@ -487,45 +487,6 @@ export async function buildMaterialPrintHtml(item: MaterialItem): Promise<string
 
 export async function printMaterialToPdf(item: MaterialItem): Promise<void> {
   const html = await buildMaterialPrintHtml(item);
-  const iframe = document.createElement('iframe');
-  iframe.style.position = 'fixed';
-  iframe.style.right = '0';
-  iframe.style.bottom = '0';
-  iframe.style.width = '0';
-  iframe.style.height = '0';
-  iframe.style.border = '0';
-  document.body.appendChild(iframe);
-
-  const iframeDoc = iframe.contentWindow?.document;
-  if (!iframeDoc) {
-    document.body.removeChild(iframe);
-    throw new Error('Gagal menyiapkan jendela cetak PDF.');
-  }
-
-  iframeDoc.open();
-  iframeDoc.write(html);
-  iframeDoc.close();
-
-  await new Promise<void>((resolve) => {
-    const win = iframe.contentWindow;
-    const trigger = () => {
-      setTimeout(() => {
-        try {
-          win?.focus();
-          win?.print();
-        } finally {
-          setTimeout(() => {
-            if (iframe.parentNode) document.body.removeChild(iframe);
-          }, 1500);
-          resolve();
-        }
-      }, 400);
-    };
-
-    if (iframeDoc.readyState === 'complete') {
-      trigger();
-    } else {
-      iframe.onload = trigger;
-    }
-  });
+  const safeTitle = (item.title || 'Materi_TPQ').replace(/[^a-zA-Z0-9_-]+/g, '_');
+  await printOrDownloadHtmlPdf(html, `Materi_${safeTitle}.pdf`);
 }

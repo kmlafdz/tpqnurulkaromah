@@ -1,5 +1,5 @@
 import JSZip from 'jszip';
-import { downloadBlobOrDataUrl } from './downloadFile';
+import { downloadBlobOrDataUrl, printOrDownloadHtmlPdf } from './downloadFile';
 import { getKopHeaderFromTemplate } from './examExporter';
 import {
   GRADE_SCALE_INFO,
@@ -813,45 +813,7 @@ export async function buildRapotPrintHtml(rapot: RapotDocument): Promise<string>
 
 export async function printRapotToPdf(rapot: RapotDocument): Promise<void> {
   const html = await buildRapotPrintHtml(rapot);
-  const iframe = document.createElement('iframe');
-  iframe.style.position = 'fixed';
-  iframe.style.right = '0';
-  iframe.style.bottom = '0';
-  iframe.style.width = '0';
-  iframe.style.height = '0';
-  iframe.style.border = '0';
-  document.body.appendChild(iframe);
-
-  const iframeDoc = iframe.contentWindow?.document;
-  if (!iframeDoc) {
-    document.body.removeChild(iframe);
-    throw new Error('Gagal menyiapkan jendela cetak PDF.');
-  }
-
-  iframeDoc.open();
-  iframeDoc.write(html);
-  iframeDoc.close();
-
-  await new Promise<void>((resolve) => {
-    const win = iframe.contentWindow;
-    const trigger = () => {
-      setTimeout(() => {
-        try {
-          win?.focus();
-          win?.print();
-        } finally {
-          setTimeout(() => {
-            if (iframe.parentNode) document.body.removeChild(iframe);
-          }, 1500);
-          resolve();
-        }
-      }, 400);
-    };
-
-    if (iframeDoc.readyState === 'complete') {
-      trigger();
-    } else {
-      iframe.onload = trigger;
-    }
-  });
+  const safeName = (rapot.studentName || 'Santri').replace(/[^a-zA-Z0-9_-]+/g, '_');
+  const safeSem = rapot.semester || 'Ganjil';
+  await printOrDownloadHtmlPdf(html, `Rapot_${safeName}_${safeSem}.pdf`);
 }

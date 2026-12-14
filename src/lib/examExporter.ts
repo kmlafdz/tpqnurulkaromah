@@ -1,5 +1,5 @@
 import JSZip from 'jszip';
-import { downloadBlobOrDataUrl } from './downloadFile';
+import { downloadBlobOrDataUrl, printOrDownloadHtmlPdf } from './downloadFile';
 import {
   type ExamDocument,
   OPTION_LETTERS,
@@ -1323,46 +1323,8 @@ export async function buildExamPrintHtml(
 
 export async function printExamToPdf(exam: ExamDocument, mode: ExportMode = 'questions'): Promise<void> {
   const html = await buildExamPrintHtml(exam, mode);
-  const iframe = document.createElement('iframe');
-  iframe.style.position = 'fixed';
-  iframe.style.right = '0';
-  iframe.style.bottom = '0';
-  iframe.style.width = '0';
-  iframe.style.height = '0';
-  iframe.style.border = '0';
-  document.body.appendChild(iframe);
-
-  const iframeDoc = iframe.contentWindow?.document;
-  if (!iframeDoc) {
-    document.body.removeChild(iframe);
-    throw new Error('Gagal menyiapkan jendela cetak PDF.');
-  }
-
-  iframeDoc.open();
-  iframeDoc.write(html);
-  iframeDoc.close();
-
-  // Wait for fonts & images to settle before triggering browser print / Save as PDF
-  await new Promise<void>((resolve) => {
-    const win = iframe.contentWindow;
-    const trigger = () => {
-      setTimeout(() => {
-        try {
-          win?.focus();
-          win?.print();
-        } finally {
-          setTimeout(() => {
-            if (iframe.parentNode) document.body.removeChild(iframe);
-          }, 1500);
-          resolve();
-        }
-      }, 450);
-    };
-
-    if (iframeDoc.readyState === 'complete') {
-      trigger();
-    } else {
-      iframe.onload = trigger;
-    }
-  });
+  const safeSubject = (exam.metadata.subject || 'Ujian').replace(/[^a-zA-Z0-9_-]+/g, '_');
+  const safeClass = (exam.metadata.className || 'TPQ').replace(/[^a-zA-Z0-9_-]+/g, '_');
+  const suffix = mode === 'answer_key' ? 'Kunci_Jawaban' : 'Soal';
+  await printOrDownloadHtmlPdf(html, `${suffix}_${safeSubject}_${safeClass}.pdf`);
 }

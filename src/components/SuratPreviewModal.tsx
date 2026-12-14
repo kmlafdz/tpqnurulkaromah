@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import ModalPortal from '@/components/ModalPortal';
 import { FileText, Loader2, Mail, Printer, X } from '@/components/VadivamIcons';
 import { Button } from '@/components/ui/button';
+import { isNativeApp } from '@/lib/platform';
 import type { LetterDocument } from '@/lib/suratTypes';
 import {
   buildLetterPrintHtml,
@@ -106,7 +107,7 @@ export default function SuratPreviewModal({ letter, onClose }: SuratPreviewModal
               ) : (
                 <Printer className="w-3.5 h-3.5" />
               )}
-              Cetak / Simpan PDF
+              {isNativeApp() ? 'Unduh PDF' : 'Cetak / Simpan PDF'}
             </Button>
 
             <button

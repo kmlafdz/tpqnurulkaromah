@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import ModalPortal from '@/components/ModalPortal';
 import { Award, FileText, Loader2, Printer, X } from '@/components/VadivamIcons';
 import { Button } from '@/components/ui/button';
+import { isNativeApp } from '@/lib/platform';
 import type { RapotDocument } from '@/lib/rapotTypes';
 import {
   buildRapotPrintHtml,
@@ -106,7 +107,7 @@ export default function RapotPreviewModal({ rapot, onClose }: RapotPreviewModalP
               ) : (
                 <Printer className="w-3.5 h-3.5" />
               )}
-              Cetak / Simpan PDF
+              {isNativeApp() ? 'Unduh PDF' : 'Cetak / Simpan PDF'}
             </Button>
 
             <button
