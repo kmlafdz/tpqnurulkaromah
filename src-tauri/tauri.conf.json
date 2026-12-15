@@ -1,7 +1,7 @@
 {
   "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
   "productName": "TPQ Nurul Karomah",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "identifier": "com.tpq.nurulkaromah",
   "build": {
     "frontendDist": "../dist",
@@ -20,7 +20,7 @@
       }
     ],
     "security": {
-      "csp": "default-src 'self' ipc: http://ipc.localhost; img-src 'self' asset: http://asset.localhost data: blob: https:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; connect-src 'self' ipc: http://ipc.localhost https: wss:; script-src 'self' 'unsafe-inline' 'unsafe-eval' https://esm.run; object-src 'none'; base-uri 'self'"
+      "csp": "default-src 'self' ipc: http://ipc.localhost; img-src 'self' asset: http://asset.localhost data: blob: https:; media-src 'self' asset: http://asset.localhost data: blob: mediastream: https:; frame-src 'self' data: blob: https:; worker-src 'self' blob:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; connect-src 'self' ipc: http://ipc.localhost https: wss:; script-src 'self' 'unsafe-inline' 'unsafe-eval' https://esm.run; object-src 'none'; base-uri 'self'"
     }
   },
   "bundle": {

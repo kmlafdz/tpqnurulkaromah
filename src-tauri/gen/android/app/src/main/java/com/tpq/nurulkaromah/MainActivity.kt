@@ -112,6 +112,13 @@ class MainActivity : TauriActivity() {
       blockNetworkImage = false
       blockNetworkLoads = false
       domStorageEnabled = true
+      databaseEnabled = true
+      allowFileAccess = true
+      allowContentAccess = true
+      mediaPlaybackRequiresUserGesture = false
+      javaScriptCanOpenWindowsAutomatically = true
+      @Suppress("DEPRECATION")
+      setGeolocationEnabled(true)
       mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
       setSupportZoom(false)
       builtInZoomControls = false
@@ -158,6 +165,15 @@ class MainActivity : TauriActivity() {
 
   private fun requestAppPermissionsIfNeeded() {
     val needed = mutableListOf<String>()
+    if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
+      needed.add(Manifest.permission.CAMERA)
+    }
+    if (ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
+      needed.add(Manifest.permission.ACCESS_FINE_LOCATION)
+    }
+    if (ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_COARSE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
+      needed.add(Manifest.permission.ACCESS_COARSE_LOCATION)
+    }
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
       if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
         needed.add(Manifest.permission.POST_NOTIFICATIONS)

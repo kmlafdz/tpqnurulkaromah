@@ -1,7 +1,7 @@
 {
-  "version": "1.0.1",
-  "versionCode": 10001,
+  "version": "1.0.2",
+  "versionCode": 10002,
   "apkUrl": "https://tpq-fcm-relay.kemzkun.workers.dev/download/TPQ.Nurul.Karomah.apk",
-  "releaseNotes": "Pembaruan fitur pindah kelas 1 bulan sekali, editor materi (Tab & warna teks), unduh PDF langsung, kalender akademik & ujian aktif guru, serta sistem pembaruan otomatis aplikasi.",
+  "releaseNotes": "Perbaikan lengkap izin aplikasi Android: akses Kamera (Absensi QR, Absensi Wajah & Daftar Wajah), Lokasi GPS (Absensi Guru), penyimpanan media, serta pemutaran audio & pratinjau dokumen.",
   "mandatory": true
 }
