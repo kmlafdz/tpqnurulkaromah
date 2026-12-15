@@ -12,6 +12,7 @@ import { collection, onSnapshot, doc, setDoc, deleteDoc, updateDoc, runTransacti
 import { useAlertConfirm } from '@/components/AlertConfirm';
 import { useAuthStore } from '@/store/authStore';
 import { uploadFileToCloudinary } from '@/lib/cloudinaryUpload';
+import { ensureStudentAccount, generateStudentUsername } from '@/lib/authHelper';
 
 interface Student {
   id: string; // Document ID (NIS)
@@ -22,6 +23,7 @@ interface Student {
   isActive: boolean;
   photoUrl?: string;
   gender?: 'L' | 'P';
+  studentUsername?: string;
 }
 
 export default function SantriManagement() {
@@ -189,13 +191,15 @@ export default function SantriManagement() {
         }
       }
 
+      const studentUsername = generateStudentUsername(newStudent.name, nis);
       const studentPayload: any = {
         name: newStudent.name.toUpperCase(),
         className: newStudent.className.toUpperCase(),
         parentName: newStudent.parentName.toUpperCase(),
         birthDate: newStudent.birthDate,
         isActive: true,
-        gender: newStudent.gender
+        gender: newStudent.gender,
+        studentUsername,
       };
       if (uploadedPhotoUrl) studentPayload.photoUrl = uploadedPhotoUrl;
       await setDoc(doc(db, 'students', nis), studentPayload);
@@ -208,12 +212,23 @@ export default function SantriManagement() {
         isActive: true
       });
 
+      // 2b. Save dedicated student account (default password 1234, must change on first login)
+      await setDoc(doc(db, 'users', studentUsername), {
+        username: studentUsername,
+        password: '1234',
+        role: 'student',
+        studentId: nis,
+        isActive: true,
+        isFirstLogin: true,
+        createdAt: new Date().toISOString(),
+      });
+
       // Write audit log
       const actor = userData ? `${userData.username} (Admin)` : 'kemaldev (Admin)';
       await addDoc(collection(db, 'audit_logs'), {
         action: 'ADD_STUDENT',
         user: actor,
-        details: `Mendaftarkan santri baru ${newStudent.name.toUpperCase()} (NIS: ${nis}) di ${getFriendlyClassName(newStudent.className)}`,
+        details: `Mendaftarkan santri baru ${newStudent.name.toUpperCase()} (NIS: ${nis}, Akun Santri: ${studentUsername}) di ${getFriendlyClassName(newStudent.className)}`,
         timestamp: new Date().toISOString()
       });
 
@@ -221,7 +236,11 @@ export default function SantriManagement() {
       setSelectedPhotoFile(null);
       setPhotoPreviewUrl(null);
       setIsAdding(false);
-      await showAlert('Sukses', `Berhasil menambah santri.\nNIS (Username Ortu): ${nis}\nPassword Ortu: ${parentPassword}`, 'success');
+      await showAlert(
+        'Sukses',
+        `Berhasil menambah santri.\n\nAkun Wali:\nNIS: ${nis} | Password: ${parentPassword}\n\nAkun Santri:\nUsername: ${studentUsername} | Password: 1234 (wajib ganti saat login)`,
+        'success'
+      );
     } catch (error) {
       console.error('Gagal menambahkan santri:', error);
       await showAlert('Kesalahan', 'Terjadi kesalahan saat menyimpan data santri.', 'error');
@@ -513,12 +532,49 @@ export default function SantriManagement() {
           </h2>
           <p className="text-muted-foreground mt-1 font-medium">Kelola data santri, identitas orang tua, dan pembuatan ID Card.</p>
         </div>
-        <Button 
-          onClick={() => setIsAdding(!isAdding)} 
-          className="shadow-md bg-[#5A29D6] hover:bg-[#4C1D95] text-white rounded-xl py-2 px-4 font-bold cursor-pointer transition-all active:scale-[0.98]"
-        >
-          {isAdding ? 'Batal' : <><Plus className="w-4 h-4 mr-2" /> Tambah Santri</>}
-        </Button>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            type="button"
+            variant="outline"
+            onClick={async () => {
+              const missing = students.filter((s) => !s.studentUsername);
+              if (missing.length === 0) {
+                await showAlert('Sudah Lengkap', 'Semua santri sudah memiliki username akun santri.', 'info');
+                return;
+              }
+              const ok = await showConfirm(
+                'Generate Akun Santri?',
+                `Buat username akun santri otomatis untuk ${missing.length} santri yang belum punya akun? Password default adalah 1234 (wajib ganti saat login pertama).`,
+                { confirmText: 'Generate Sekarang' }
+              );
+              if (!ok) return;
+              try {
+                let created = 0;
+                for (const s of missing) {
+                  await ensureStudentAccount(s.id, s.name);
+                  created++;
+                }
+                await showAlert(
+                  'Berhasil',
+                  `Berhasil membuat ${created} akun santri baru dengan password default 1234.`,
+                  'success'
+                );
+              } catch (err) {
+                console.error(err);
+                await showAlert('Gagal', 'Sebagian akun santri gagal dibuat. Coba lagi.', 'error');
+              }
+            }}
+            className="border-purple-200 text-[#5A29D6] hover:bg-purple-50 rounded-xl py-2 px-3.5 font-bold cursor-pointer"
+          >
+            <KeyRound className="w-4 h-4 mr-1.5" /> Generate Akun Santri
+          </Button>
+          <Button 
+            onClick={() => setIsAdding(!isAdding)} 
+            className="shadow-md bg-[#5A29D6] hover:bg-[#4C1D95] text-white rounded-xl py-2 px-4 font-bold cursor-pointer transition-all active:scale-[0.98]"
+          >
+            {isAdding ? 'Batal' : <><Plus className="w-4 h-4 mr-2" /> Tambah Santri</>}
+          </Button>
+        </div>
       </div>
 
       {/* Add Student Card as Pop-up Modal */}
@@ -705,7 +761,14 @@ export default function SantriManagement() {
                   })
                   .map((student) => (
                     <tr key={student.id} className="hover:bg-muted/30 transition-colors bg-white">
-                      <td className="px-6 py-4 font-mono font-bold text-primary text-xs">{student.id}</td>
+                      <td className="px-6 py-4 font-mono font-bold text-primary text-xs">
+                        <div>{student.id}</div>
+                        {student.studentUsername && (
+                          <div className="text-[10px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 rounded px-1.5 py-0.5 inline-block mt-1">
+                            @{student.studentUsername}
+                          </div>
+                        )}
+                      </td>
                       <td className="px-6 py-4 font-bold text-gray-800">
                         <div className="flex items-center gap-2">
                           <span>{student.name}</span>
@@ -851,7 +914,12 @@ export default function SantriManagement() {
                     <div className="flex items-center gap-3 justify-between">
                       <div className="min-w-0">
                         <h4 className="font-bold text-sm text-gray-800 truncate">{student.name}</h4>
-                        <p className="text-[11px] font-mono font-bold text-[#5A29D6] mt-0.5">NIS: {student.id}</p>
+                        <p className="text-[11px] font-mono font-bold text-[#5A29D6] mt-0.5">
+                          NIS: {student.id}
+                          {student.studentUsername && (
+                            <span className="ml-2 text-emerald-700">• Santri: {student.studentUsername}</span>
+                          )}
+                        </p>
                       </div>
                       
                       <div>

@@ -11,6 +11,7 @@ import StudentNotesModal from '@/components/StudentNotesModal';
 import { useAuthStore } from '@/store/authStore';
 import { useAlertConfirm } from '@/components/AlertConfirm';
 import { uploadFileToCloudinary } from '@/lib/cloudinaryUpload';
+import { generateStudentUsername } from '@/lib/authHelper';
 import { db } from '@/lib/firebase';
 import { collection, query, where, onSnapshot, doc, setDoc, deleteDoc, updateDoc, runTransaction, addDoc } from 'firebase/firestore';
 
@@ -220,13 +221,15 @@ export default function SantriGuru() {
       const parentPassword = 'tpqnk2026';
       
       // 3. Save to students collection
+      const studentUsername = generateStudentUsername(newStudent.name, nis);
       const studentPayload: any = {
         name: newStudent.name.toUpperCase(),
         className: teacherClass.toUpperCase(),
         parentName: newStudent.parentName.toUpperCase(),
         birthDate: newStudent.birthDate,
         isActive: true,
-        gender: newStudent.gender
+        gender: newStudent.gender,
+        studentUsername,
       };
       if (uploadedPhotoUrl) {
         studentPayload.photoUrl = uploadedPhotoUrl;
@@ -239,6 +242,17 @@ export default function SantriGuru() {
         password: parentPassword,
         role: 'parent',
         isActive: true
+      });
+
+      // 4b. Save student credentials (default 1234, must change on first login)
+      await setDoc(doc(db, 'users', studentUsername), {
+        username: studentUsername,
+        password: '1234',
+        role: 'student',
+        studentId: nis,
+        isActive: true,
+        isFirstLogin: true,
+        createdAt: new Date().toISOString(),
       });
 
       // Write audit log

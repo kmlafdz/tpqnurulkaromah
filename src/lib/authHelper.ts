@@ -21,13 +21,57 @@ import {
 } from 'firebase/firestore';
 import { auth, db, firebaseConfig } from '@/lib/firebase';
 
+export type AppUserRole = 'admin' | 'teacher' | 'parent' | 'student';
+
 export interface AuthUserProfile {
   uid: string;
   username: string;
-  role: 'admin' | 'teacher' | 'parent';
+  role: AppUserRole;
   isActive: boolean;
   isFirstLogin?: boolean;
   displayName?: string;
+  studentId?: string;
+}
+
+export function generateStudentUsername(studentName: string, nis: string): string {
+  const firstWord = (studentName || 'SANTRI')
+    .trim()
+    .split(/\s+/)[0]
+    .replace(/[^a-zA-Z0-9]/g, '')
+    .toUpperCase()
+    .slice(0, 8);
+  const base = firstWord || 'SANTRI';
+  const suffix = (nis || '').replace(/[^0-9]/g, '').slice(-4) || String(Date.now()).slice(-4);
+  return `${base}${suffix}`;
+}
+
+export async function ensureStudentAccount(nis: string, studentName: string): Promise<string> {
+  const studentRef = doc(db, 'students', nis);
+  const sSnap = await getDoc(studentRef);
+  const existingUsername = sSnap.exists() ? String(sSnap.data()?.studentUsername || '').trim().toUpperCase() : '';
+  const studentUsername = existingUsername || generateStudentUsername(studentName, nis);
+
+  const userRef = doc(db, 'users', studentUsername);
+  const uSnap = await getDoc(userRef);
+  if (!uSnap.exists()) {
+    await setDoc(userRef, {
+      username: studentUsername,
+      password: '1234',
+      role: 'student',
+      studentId: nis,
+      isActive: true,
+      isFirstLogin: true,
+      createdAt: new Date().toISOString(),
+    });
+  }
+
+  if (!existingUsername) {
+    await updateDoc(studentRef, { studentUsername }).catch(async () => {
+      await setDoc(studentRef, { studentUsername }, { merge: true });
+    });
+  }
+
+  return studentUsername;
 }
 
 export function normalizeLoginUsername(username: string): string {
@@ -49,7 +93,8 @@ export function toAuthPassword(rawPassword: string): string {
 
 export async function resolveAccountDisplayName(
   username: string,
-  role: 'admin' | 'teacher' | 'parent'
+  role: AppUserRole,
+  studentId?: string
 ): Promise<string> {
   try {
     if (role === 'admin') return username === 'kemaldev' ? 'Developer Admin' : 'Admin TPQ';
@@ -58,17 +103,19 @@ export async function resolveAccountDisplayName(
       if (snap.exists() && snap.data()?.name) return String(snap.data().name);
       return `Guru ${username}`;
     }
-    const snap = await getDoc(doc(db, 'students', username));
+    const targetNis = role === 'student' ? (studentId || username) : username;
+    const snap = await getDoc(doc(db, 'students', targetNis));
     if (snap.exists() && snap.data()?.name) return String(snap.data().name);
-    return `Santri ${username}`;
+    return `Santri ${targetNis}`;
   } catch {
     return username;
   }
 }
 
-export function getHomePathForRole(role: 'admin' | 'teacher' | 'parent'): string {
+export function getHomePathForRole(role: AppUserRole): string {
   if (role === 'admin') return '/admin';
   if (role === 'teacher') return '/guru';
+  if (role === 'student') return '/santri';
   return '/orang-tua';
 }
 
@@ -108,8 +155,8 @@ export async function signInWithVirtualAuth(
         password: deleteField(),
       }).catch(() => {});
     }
-    const role = data.role as 'admin' | 'teacher' | 'parent';
-    const displayName = await resolveAccountDisplayName(data.username, role);
+    const role = data.role as AppUserRole;
+    const displayName = await resolveAccountDisplayName(data.username, role, data.studentId);
     return {
       status: 'ok',
       user: {
@@ -119,6 +166,7 @@ export async function signInWithVirtualAuth(
         isActive: data.isActive,
         isFirstLogin: data.isFirstLogin,
         displayName,
+        ...(data.studentId ? { studentId: data.studentId } : {}),
       },
     };
   } catch (authErr: any) {
@@ -162,8 +210,8 @@ export async function signInWithVirtualAuth(
       }
     }
 
-    const role = data.role as 'admin' | 'teacher' | 'parent';
-    const displayName = await resolveAccountDisplayName(data.username, role);
+    const role = data.role as AppUserRole;
+    const displayName = await resolveAccountDisplayName(data.username, role, data.studentId);
     return {
       status: 'ok',
       user: {
@@ -173,6 +221,7 @@ export async function signInWithVirtualAuth(
         isActive: data.isActive,
         isFirstLogin: data.isFirstLogin,
         displayName,
+        ...(data.studentId ? { studentId: data.studentId } : {}),
       },
     };
   }
@@ -231,8 +280,8 @@ export async function verifySubAccountCredentials(
     const data = userDoc.data();
     if (!data.isActive) return { status: 'inactive' };
 
-    const role = data.role as 'admin' | 'teacher' | 'parent';
-    const displayName = await resolveAccountDisplayName(data.username, role);
+    const role = data.role as AppUserRole;
+    const displayName = await resolveAccountDisplayName(data.username, role, data.studentId);
     return {
       status: 'ok',
       user: {
@@ -242,6 +291,7 @@ export async function verifySubAccountCredentials(
         isActive: data.isActive,
         isFirstLogin: data.isFirstLogin,
         displayName,
+        ...(data.studentId ? { studentId: data.studentId } : {}),
       },
     };
   } catch (authErr: any) {
@@ -281,8 +331,8 @@ export async function verifySubAccountCredentials(
     }
   }
 
-  const role = data.role as 'admin' | 'teacher' | 'parent';
-  const displayName = await resolveAccountDisplayName(data.username, role);
+  const role = data.role as AppUserRole;
+  const displayName = await resolveAccountDisplayName(data.username, role, data.studentId);
   return {
     status: 'ok',
     user: {
@@ -292,6 +342,7 @@ export async function verifySubAccountCredentials(
       isActive: data.isActive,
       isFirstLogin: data.isFirstLogin,
       displayName,
+      ...(data.studentId ? { studentId: data.studentId } : {}),
     },
   };
 }

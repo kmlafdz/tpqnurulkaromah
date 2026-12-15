@@ -8,7 +8,7 @@ import { UserCircle, Shield, Eye, EyeOff, CheckCircle2, AlertCircle, Edit3, Save
 import { useAlertConfirm } from '@/components/AlertConfirm';
 import AccountSwitcher from '@/components/AccountSwitcher';
 import AppInfoCard from '@/components/AppInfoCard';
-import { getHomePathForRole } from '@/lib/authHelper';
+import { ensureStudentAccount, getHomePathForRole } from '@/lib/authHelper';
 
 export default function ParentProfil() {
   const { userData, logout } = useAuthStore();
@@ -481,7 +481,8 @@ export default function ParentProfil() {
             <div className="space-y-3">
               {[
                 { label: 'Nama Lengkap Santri', value: studentData?.name },
-                { label: 'NIS Santri',          value: userData?.username },
+                { label: 'NIS Santri (Login Wali)', value: userData?.username },
+                { label: 'Username Akun Santri', value: studentData?.studentUsername || 'Belum diaktifkan' },
                 { label: 'Kelas Santri',        value: studentData?.className },
                 { label: 'Jenis Kelamin Santri', value: studentData?.gender === 'L' ? 'Laki-laki' : studentData?.gender === 'P' ? 'Perempuan' : '-' },
                 { label: 'Tanggal Lahir Santri', value: studentData?.birthDate },
@@ -493,6 +494,27 @@ export default function ParentProfil() {
                   <span className="text-xs font-bold text-gray-800 text-right">{row.value || '-'}</span>
                 </div>
               ))}
+
+              {!studentData?.studentUsername && userData?.username && (
+                <button
+                  type="button"
+                  onClick={async () => {
+                    try {
+                      const uname = await ensureStudentAccount(userData.username, studentData?.name || 'SANTRI');
+                      setProfileMessage({
+                        type: 'success',
+                        text: `Akun santri aktif! Username: ${uname} • Password awal: 1234 (wajib diganti saat login pertama).`,
+                      });
+                      fetchStudentData();
+                    } catch {
+                      setProfileMessage({ type: 'error', text: 'Gagal mengaktifkan akun santri.' });
+                    }
+                  }}
+                  className="w-full mt-2 py-2.5 px-4 rounded-2xl bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-700 font-bold text-xs transition-colors cursor-pointer"
+                >
+                  Aktifkan Akun Login Santri (Password Awal: 1234)
+                </button>
+              )}
 
               {/* Incomplete profile indicator / button */}
               {!canEditProfile && (

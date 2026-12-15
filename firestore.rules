@@ -88,6 +88,16 @@ service cloud.firestore {
       allow read, write: if isSignedIn();
     }
 
+    // ── Class Group Chat (Guru & Santri per Kelas) ─────────────────────────
+    match /class_group_messages/{docId} {
+      allow read, write: if isSignedIn();
+    }
+
+    // ── Student Hafalan & Muroja'ah Progress ───────────────────────────────
+    match /student_hafalan_progress/{docId} {
+      allow read, write: if isSignedIn();
+    }
+
     // ── Group Chat (Pesan Grup Semua User) ────────────────────────────────
     match /group_messages/{docId} {
       allow read, delete: if isSignedIn();

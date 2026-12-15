@@ -118,7 +118,7 @@ async function triggerAndroidChatNotification(sender: string, body: string) {
 
 async function sendInlineReplyToGroup(
   replyText: string,
-  userData: { username: string; role: 'admin' | 'teacher' | 'parent' }
+  userData: { username: string; role: 'admin' | 'teacher' | 'parent' | 'student' }
 ) {
   const clean = replyText.trim();
   if (!clean) return;
@@ -188,9 +188,16 @@ export function useFcmSync() {
     const dispatchOpenRoute = (route: string) => {
       if (!route || !userData?.role) return;
       const prefix =
-        userData.role === 'admin' ? '/admin' : userData.role === 'teacher' ? '/guru' : '/orang-tua';
+        userData.role === 'admin'
+          ? '/admin'
+          : userData.role === 'teacher'
+            ? '/guru'
+            : userData.role === 'student'
+              ? '/santri'
+              : '/orang-tua';
       if (route === 'pesan') {
-        window.dispatchEvent(new CustomEvent('tpq-navigate', { detail: `${prefix}/pesan` }));
+        const dest = userData.role === 'student' ? '/santri/chat' : `${prefix}/pesan`;
+        window.dispatchEvent(new CustomEvent('tpq-navigate', { detail: dest }));
       }
     };
 

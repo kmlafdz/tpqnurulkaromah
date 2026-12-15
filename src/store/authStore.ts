@@ -3,7 +3,7 @@ import { persist } from 'zustand/middleware';
 import { signOut } from 'firebase/auth';
 import { auth } from '@/lib/firebase';
 
-export type UserRole = 'admin' | 'teacher' | 'parent';
+export type UserRole = 'admin' | 'teacher' | 'parent' | 'student';
 
 export const MAX_LINKED_ACCOUNTS = 3;
 
@@ -14,6 +14,7 @@ export interface UserData {
   isActive: boolean;
   isFirstLogin?: boolean;
   displayName?: string;
+  studentId?: string;
 }
 
 interface AuthState {

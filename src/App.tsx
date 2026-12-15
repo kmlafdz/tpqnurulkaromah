@@ -41,6 +41,16 @@ import ParentPembayaran from './pages/parent/ParentPembayaran';
 import ParentRapot from './pages/parent/ParentRapot';
 import ParentMateri from './pages/parent/ParentMateri';
 import ParentKalender from './pages/parent/ParentKalender';
+import StudentFirstLogin from './pages/student/StudentFirstLogin';
+import StudentLayout from './pages/student/StudentLayout';
+import StudentDashboard from './pages/student/StudentDashboard';
+import StudentMateri from './pages/student/StudentMateri';
+import StudentHafalan from './pages/student/StudentHafalan';
+import StudentLatihan from './pages/student/StudentLatihan';
+import StudentRapot from './pages/student/StudentRapot';
+import StudentKalender from './pages/student/StudentKalender';
+import StudentProfil from './pages/student/StudentProfil';
+import ClassGroupChat from './components/ClassGroupChat';
 import PesanPage from './pages/Pesan';
 
 function NativeRouteBridge() {
@@ -147,6 +157,19 @@ function App() {
             <Route path="materi" element={<ParentMateri />} />
             <Route path="kalender" element={<ParentKalender />} />
             <Route path="pesan" element={<PesanPage />} />
+            <Route path="*" element={<div className="p-4">Halaman belum tersedia</div>} />
+          </Route>
+
+          <Route path="/santri/ganti-password" element={<StudentFirstLogin />} />
+          <Route path="/santri" element={<StudentLayout />}>
+            <Route index element={<StudentDashboard />} />
+            <Route path="materi" element={<StudentMateri />} />
+            <Route path="chat" element={<ClassGroupChat showHeader />} />
+            <Route path="kalender" element={<StudentKalender />} />
+            <Route path="profil" element={<StudentProfil />} />
+            <Route path="hafalan" element={<StudentHafalan />} />
+            <Route path="latihan" element={<StudentLatihan />} />
+            <Route path="rapot" element={<StudentRapot />} />
             <Route path="*" element={<div className="p-4">Halaman belum tersedia</div>} />
           </Route>
           <Route path="*" element={nativeApp ? <Navigate to="/login" replace /> : <LandingPage />} />

@@ -18,6 +18,7 @@ import { useAuthStore, type UserRole } from '@/store/authStore';
 import { useAlertConfirm } from '@/components/AlertConfirm';
 import ModalPortal from '@/components/ModalPortal';
 import DirectTeacherChat from '@/components/DirectTeacherChat';
+import ClassGroupChat from '@/components/ClassGroupChat';
 import { compressQuestionImage } from '@/lib/examTypes';
 import {
   Copy,
@@ -136,7 +137,7 @@ export default function PesanPage() {
   const currentId = userData?.username || '';
   const currentRole = userData?.role || 'parent';
 
-  const [chatTab, setChatTab] = useState<'group' | 'direct'>('group');
+  const [chatTab, setChatTab] = useState<'group' | 'direct' | 'class_group'>('group');
   const [directUnreadCount, setDirectUnreadCount] = useState(0);
 
   // Live unread count for private Teacher <-> Parent chat tab
@@ -660,16 +661,20 @@ export default function PesanPage() {
           </div>
           <div className="min-w-0 flex-1">
             <h1 className="font-extrabold text-sm md:text-base leading-tight truncate">
-              {chatTab === 'direct'
-                ? currentRole === 'parent'
-                  ? 'Chat Guru Kelas'
-                  : 'Chat Wali Santri'
-                : 'Grup Komunikasi TPQ Nurul Karomah'}
+              {chatTab === 'class_group'
+                ? 'Grup Belajar Kelas (Guru & Santri)'
+                : chatTab === 'direct'
+                  ? currentRole === 'parent'
+                    ? 'Chat Guru Kelas'
+                    : 'Chat Wali Santri'
+                  : 'Grup Komunikasi TPQ Nurul Karomah'}
             </h1>
             <p className="text-[11px] text-purple-200 truncate">
-              {chatTab === 'direct'
-                ? 'Percakapan pribadi Wali Santri & Guru Kelas'
-                : 'Forum Bersama • Tahan pesan untuk opsi'}
+              {chatTab === 'class_group'
+                ? 'Diskusi khusus guru & santri di kelas Anda'
+                : chatTab === 'direct'
+                  ? 'Percakapan pribadi Wali Santri & Guru Kelas'
+                  : 'Forum Bersama • Tahan pesan untuk opsi'}
             </p>
           </div>
           {chatTab === 'group' && currentRole === 'admin' && messages.length > 0 && (
@@ -690,13 +695,13 @@ export default function PesanPage() {
           )}
         </div>
 
-        {/* 2-Tab Switcher for Parent & Teacher: Grup TPQ vs Chat Guru/Wali */}
+        {/* Tab Switcher: Parent (2 tabs) & Teacher (3 tabs incl. Grup Kelas) */}
         {(currentRole === 'parent' || currentRole === 'teacher') && (
-          <div className="grid grid-cols-2 gap-1.5 bg-black/20 p-1 rounded-2xl">
+          <div className={`grid ${currentRole === 'teacher' ? 'grid-cols-3' : 'grid-cols-2'} gap-1.5 bg-black/20 p-1 rounded-2xl`}>
             <button
               type="button"
               onClick={() => setChatTab('group')}
-              className={`py-1.5 px-3 rounded-xl text-xs font-extrabold transition-all cursor-pointer ${
+              className={`py-1.5 px-2.5 rounded-xl text-xs font-extrabold transition-all cursor-pointer ${
                 chatTab === 'group'
                   ? 'bg-white text-[#2E0B85] shadow-xs'
                   : 'text-purple-100 hover:bg-white/10'
@@ -707,7 +712,7 @@ export default function PesanPage() {
             <button
               type="button"
               onClick={() => setChatTab('direct')}
-              className={`py-1.5 px-3 rounded-xl text-xs font-extrabold transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
+              className={`py-1.5 px-2.5 rounded-xl text-xs font-extrabold transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
                 chatTab === 'direct'
                   ? 'bg-white text-[#2E0B85] shadow-xs'
                   : 'text-purple-100 hover:bg-white/10'
@@ -720,11 +725,26 @@ export default function PesanPage() {
                 </span>
               )}
             </button>
+            {currentRole === 'teacher' && (
+              <button
+                type="button"
+                onClick={() => setChatTab('class_group')}
+                className={`py-1.5 px-2.5 rounded-xl text-xs font-extrabold transition-all cursor-pointer ${
+                  chatTab === 'class_group'
+                    ? 'bg-white text-[#2E0B85] shadow-xs'
+                    : 'text-purple-100 hover:bg-white/10'
+                }`}
+              >
+                Grup Kelas
+              </button>
+            )}
           </div>
         )}
       </header>
 
-      {chatTab === 'direct' && (currentRole === 'parent' || currentRole === 'teacher') ? (
+      {chatTab === 'class_group' && currentRole === 'teacher' ? (
+        <ClassGroupChat showHeader={false} myDisplayNameOverride={myDisplayName} />
+      ) : chatTab === 'direct' && (currentRole === 'parent' || currentRole === 'teacher') ? (
         <DirectTeacherChat myDisplayName={myDisplayName} />
       ) : (
         <>

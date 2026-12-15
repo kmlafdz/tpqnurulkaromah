@@ -53,6 +53,8 @@ export default function Login() {
         navigate('/admin', { replace: true });
       } else if (userData.role === 'teacher') {
         navigate('/guru', { replace: true });
+      } else if (userData.role === 'student') {
+        navigate(userData.isFirstLogin ? '/santri/ganti-password' : '/santri', { replace: true });
       } else if (userData.role === 'parent') {
         navigate('/orang-tua', { replace: true });
       }
