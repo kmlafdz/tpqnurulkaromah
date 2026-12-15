@@ -105,15 +105,26 @@ export default function AbsensiWajahGuru() {
 
   // Scanner status & controls
   const [isScanning, setIsScanning] = useState(true); // Scanning loop active/paused
-  const [distanceThreshold, setDistanceThreshold] = useState<number>(0.50); // <= 0.50 Euclidean distance = match
+  const [distanceThreshold, setDistanceThreshold] = useState<number>(0.44); // <= 0.44 Euclidean distance = accurate match
   const [showThresholdModal, setShowThresholdModal] = useState(false);
 
   // Live detection metrics
   const [detectedCount, setDetectedCount] = useState(0);
   const [unknownCount, setUnknownCount] = useState(0);
 
-  // Cooldown tracker to prevent duplicate consecutive recordings
+  // Cooldown & multi-frame temporal consensus trackers
   const recognitionCooldownRef = useRef<Map<string, number>>(new Map());
+  const consensusTrackerRef = useRef<Map<string, { count: number; lastSeenMs: number }>>(new Map());
+
+  // Refs to keep recognition loop stable without restarting on every state change
+  const attendanceRecordsRef = useRef<AttendanceRecord[]>(attendanceRecords);
+  attendanceRecordsRef.current = attendanceRecords;
+  const enrolledFaceProfilesRef = useRef<EnrolledStudentFace[]>(enrolledFaceProfiles);
+  enrolledFaceProfilesRef.current = enrolledFaceProfiles;
+  const distanceThresholdRef = useRef<number>(distanceThreshold);
+  distanceThresholdRef.current = distanceThreshold;
+  const cameraFacingModeRef = useRef<'user' | 'environment'>(cameraFacingMode);
+  cameraFacingModeRef.current = cameraFacingMode;
 
   // Manual override dialog state
   const [manualOverrideStudent, setManualOverrideStudent] = useState<Student | null>(null);
@@ -367,19 +378,33 @@ export default function AbsensiWajahGuru() {
     }
   };
 
-  // 7. Multi-Face Recognition Loop
+  // 7. Multi-Face Recognition Loop (with 3-frame temporal consensus & leak-free cleanup)
   useEffect(() => {
     if (!cameraActive || !isScanning || !modelsReady || !videoRef.current || !canvasRef.current) return;
 
-    let animId: number;
+    let animId: number | null = null;
+    let timerId: number | null = null;
+    let cancelled = false;
     let isProcessing = false;
+    const CONFIRM_FRAMES_REQUIRED = 3;
+    const CONSENSUS_WINDOW_MS = 2500;
+
+    const scheduleNext = (delayMs: number) => {
+      if (cancelled) return;
+      timerId = window.setTimeout(() => {
+        if (!cancelled) {
+          animId = requestAnimationFrame(processFrame);
+        }
+      }, delayMs);
+    };
 
     const processFrame = async () => {
+      if (cancelled) return;
       const video = videoRef.current;
       const canvas = canvasRef.current;
 
       if (!video || !canvas || video.paused || video.ended || video.readyState < 2) {
-        animId = requestAnimationFrame(processFrame);
+        scheduleNext(150);
         return;
       }
 
@@ -399,49 +424,66 @@ export default function AbsensiWajahGuru() {
           if (ctx) {
             ctx.clearRect(0, 0, canvas.width, canvas.height);
 
-            // Compute set of already attended student IDs for quick O(1) lookup
             const alreadyAttendedSet = new Set<string>(
-              attendanceRecords.filter(r => r.status === 'H').map(r => r.studentId)
+              attendanceRecordsRef.current.filter(r => r.status === 'H').map(r => r.studentId)
             );
 
-            // Run multi-face detection and class-scoped recognition
             const results = await detectAndRecognizeFaces(
               video,
-              enrolledFaceProfiles,
+              enrolledFaceProfilesRef.current,
               alreadyAttendedSet,
-              distanceThreshold,
-              320 // Fast TinyFace input size
+              distanceThresholdRef.current,
+              416
             );
+
+            if (cancelled) return;
 
             setDetectedCount(results.length);
 
             let unknowns = 0;
             const nowMs = Date.now();
+            const seenRecognizedThisFrame = new Set<string>();
+            const isFrontCamera = cameraFacingModeRef.current === 'user';
 
             // Render Multi-Face Bounding Boxes onto Canvas
             for (const face of results) {
               const { x, y, width, height } = face.box;
+              // Mirror X coordinate only (so box aligns with mirrored front video while text stays readable!)
+              const drawX = isFrontCamera ? Math.max(0, canvas.width - x - width) : x;
 
-              // Color coding based on state
               let strokeColor = '#F43F5E'; // Red/Pink for Unknown
               let fillColor = 'rgba(244, 63, 94, 0.15)';
               let badgeBg = '#F43F5E';
               let badgeText = 'Tidak Dikenal';
 
               if (face.state === 'RECOGNIZED' && face.match) {
-                strokeColor = '#10B981'; // Emerald
-                fillColor = 'rgba(16, 185, 129, 0.18)';
-                badgeBg = '#10B981';
-                badgeText = `✓ ${face.match.studentName} (${face.match.similarity}%)`;
-
-                // Handle Automatic Attendance insertion if not in cooldown
                 const studentId = face.match.studentId;
-                const lastRecTime = recognitionCooldownRef.current.get(studentId) || 0;
+                seenRecognizedThisFrame.add(studentId);
 
-                if (nowMs - lastRecTime > 4000) {
-                  // Update cooldown map
-                  recognitionCooldownRef.current.set(studentId, nowMs);
-                  recordAttendance(studentId, face.match.studentName, face.match.similarity);
+                const prev = consensusTrackerRef.current.get(studentId);
+                const nextCount =
+                  prev && nowMs - prev.lastSeenMs <= CONSENSUS_WINDOW_MS
+                    ? prev.count + 1
+                    : 1;
+                consensusTrackerRef.current.set(studentId, { count: nextCount, lastSeenMs: nowMs });
+
+                if (nextCount >= CONFIRM_FRAMES_REQUIRED) {
+                  strokeColor = '#10B981'; // Emerald confirmed
+                  fillColor = 'rgba(16, 185, 129, 0.18)';
+                  badgeBg = '#10B981';
+                  badgeText = `✓ ${face.match.studentName} (${face.match.similarity}%)`;
+
+                  const lastRecTime = recognitionCooldownRef.current.get(studentId) || 0;
+                  if (nowMs - lastRecTime > 4000) {
+                    recognitionCooldownRef.current.set(studentId, nowMs);
+                    consensusTrackerRef.current.delete(studentId);
+                    recordAttendance(studentId, face.match.studentName, face.match.similarity);
+                  }
+                } else {
+                  strokeColor = '#06B6D4'; // Cyan verifying
+                  fillColor = 'rgba(6, 182, 212, 0.16)';
+                  badgeBg = '#0891B2';
+                  badgeText = `Verifikasi ${face.match.studentName} (${nextCount}/${CONFIRM_FRAMES_REQUIRED})`;
                 }
               } else if (face.state === 'ALREADY_ATTENDED' && face.match) {
                 strokeColor = '#6366F1'; // Indigo
@@ -452,7 +494,7 @@ export default function AbsensiWajahGuru() {
                 strokeColor = '#F59E0B'; // Amber
                 fillColor = 'rgba(245, 158, 11, 0.15)';
                 badgeBg = '#F59E0B';
-                badgeText = 'Mirip, Perlu Verifikasi';
+                badgeText = 'Mendekat / Pencahayaan Kurang';
                 unknowns++;
               } else {
                 unknowns++;
@@ -464,39 +506,47 @@ export default function AbsensiWajahGuru() {
               ctx.strokeStyle = strokeColor;
               ctx.fillStyle = fillColor;
 
-              // Rounded rectangle path
               const radius = 12;
               ctx.beginPath();
-              ctx.moveTo(x + radius, y);
-              ctx.lineTo(x + width - radius, y);
-              ctx.quadraticCurveTo(x + width, y, x + width, y + radius);
-              ctx.lineTo(x + width, y + height - radius);
-              ctx.quadraticCurveTo(x + width, y + height, x + width - radius, y + height);
-              ctx.lineTo(x + radius, y + height);
-              ctx.quadraticCurveTo(x, y + height, x, y + height - radius);
-              ctx.lineTo(x, y + radius);
-              ctx.quadraticCurveTo(x, y, x + radius, y);
+              ctx.moveTo(drawX + radius, y);
+              ctx.lineTo(drawX + width - radius, y);
+              ctx.quadraticCurveTo(drawX + width, y, drawX + width, y + radius);
+              ctx.lineTo(drawX + width, y + height - radius);
+              ctx.quadraticCurveTo(drawX + width, y + height, drawX + width - radius, y + height);
+              ctx.lineTo(drawX + radius, y + height);
+              ctx.quadraticCurveTo(drawX, y + height, drawX, y + height - radius);
+              ctx.lineTo(drawX, y + radius);
+              ctx.quadraticCurveTo(drawX, y, drawX + radius, y);
               ctx.closePath();
               ctx.stroke();
               ctx.fill();
 
-              // Draw Label Pill above the bounding box
+              // Draw readable Label Pill above the bounding box
               ctx.font = 'bold 13px Inter, sans-serif';
               const textWidth = ctx.measureText(badgeText).width;
               const pillPadding = 8;
               const pillHeight = 26;
-              const pillY = Math.max(0, y - pillHeight - 4);
+              const pillWidth = textWidth + pillPadding * 2;
+              const pillX = Math.max(4, Math.min(drawX, canvas.width - pillWidth - 4));
+              const pillY = Math.max(4, y - pillHeight - 4);
 
               ctx.fillStyle = badgeBg;
               ctx.beginPath();
-              ctx.roundRect(x, pillY, textWidth + pillPadding * 2, pillHeight, 6);
+              ctx.roundRect(pillX, pillY, pillWidth, pillHeight, 6);
               ctx.fill();
 
               ctx.fillStyle = '#FFFFFF';
-              ctx.fillText(badgeText, x + pillPadding, pillY + 18);
+              ctx.fillText(badgeText, pillX + pillPadding, pillY + 18);
 
               ctx.restore();
             }
+
+            // Decay stale consensus entries
+            consensusTrackerRef.current.forEach((entry, id) => {
+              if (!seenRecognizedThisFrame.has(id) && nowMs - entry.lastSeenMs > CONSENSUS_WINDOW_MS) {
+                consensusTrackerRef.current.delete(id);
+              }
+            });
 
             setUnknownCount(unknowns);
           }
@@ -507,18 +557,17 @@ export default function AbsensiWajahGuru() {
         }
       }
 
-      // Throttle recognition inference loop every ~180ms for optimal FPS and CPU balance
-      setTimeout(() => {
-        animId = requestAnimationFrame(processFrame);
-      }, 180);
+      scheduleNext(220);
     };
 
     animId = requestAnimationFrame(processFrame);
 
     return () => {
-      cancelAnimationFrame(animId);
+      cancelled = true;
+      if (timerId !== null) clearTimeout(timerId);
+      if (animId !== null) cancelAnimationFrame(animId);
     };
-  }, [cameraActive, isScanning, modelsReady, enrolledFaceProfiles, attendanceRecords, distanceThreshold, selectedClassId]);
+  }, [cameraActive, isScanning, modelsReady, selectedClassId]);
 
   // 8. Buka Kelas Helper
   const handleBukaKelas = async () => {
@@ -769,7 +818,7 @@ export default function AbsensiWajahGuru() {
                 />
                 <canvas
                   ref={canvasRef}
-                  className={`absolute inset-0 w-full h-full pointer-events-none ${cameraFacingMode === 'user' ? 'transform -scale-x-100' : ''}`}
+                  className="absolute inset-0 w-full h-full object-cover pointer-events-none"
                 />
 
                 {/* Floating Top Status Badge */}

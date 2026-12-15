@@ -37,10 +37,12 @@ export interface FaceQualityCheck {
 
 // Global model load state
 let modelsLoaded = false;
+let ssdLoaded = false;
 let modelLoadingPromise: Promise<void> | null = null;
 
 /**
- * Loads face-api models from /models/ directory in public folder
+ * Loads face-api models from /models/ directory in public folder.
+ * Uses SsdMobilenetv1 as primary high-accuracy detector with TinyFaceDetector fallback.
  */
 export async function loadFaceRecognitionModels(): Promise<void> {
   if (modelsLoaded) return;
@@ -50,12 +52,22 @@ export async function loadFaceRecognitionModels(): Promise<void> {
     try {
       const MODEL_URL = '/models';
       await Promise.all([
+        faceapi.nets.ssdMobilenetv1
+          .loadFromUri(MODEL_URL)
+          .then(() => {
+            ssdLoaded = true;
+          })
+          .catch(() => {
+            ssdLoaded = false;
+          }),
         faceapi.nets.tinyFaceDetector.loadFromUri(MODEL_URL),
         faceapi.nets.faceLandmark68Net.loadFromUri(MODEL_URL),
         faceapi.nets.faceRecognitionNet.loadFromUri(MODEL_URL),
       ]);
       modelsLoaded = true;
-      console.log('✓ Face recognition models loaded successfully from /models');
+      console.log(
+        `✓ Face recognition models loaded (detector: ${ssdLoaded ? 'SSD MobileNetV1' : 'TinyFaceDetector'})`
+      );
     } catch (error) {
       modelLoadingPromise = null;
       console.error('Failed to load face recognition models:', error);
@@ -71,12 +83,43 @@ export function areModelsLoaded(): boolean {
 }
 
 /**
- * Standard detector options for TinyFaceDetector (lightweight & fast)
+ * Computes L2-normalized centroid descriptor from multiple pose descriptors
+ * to dramatically stabilize face matching across angles & lighting.
  */
-export function getDetectorOptions(inputSize: number = 320, scoreThreshold: number = 0.5) {
+export function computeCentroidDescriptor(descriptors: Float32Array[]): Float32Array | null {
+  if (!descriptors.length) return null;
+  const len = descriptors[0].length;
+  const avg = new Float32Array(len);
+  for (const desc of descriptors) {
+    for (let i = 0; i < len; i++) {
+      avg[i] += desc[i];
+    }
+  }
+  let normSq = 0;
+  for (let i = 0; i < len; i++) {
+    avg[i] /= descriptors.length;
+    normSq += avg[i] * avg[i];
+  }
+  const norm = Math.sqrt(normSq) || 1;
+  for (let i = 0; i < len; i++) {
+    avg[i] /= norm;
+  }
+  return avg;
+}
+
+/**
+ * High-accuracy detector options (SSD MobileNetV1 when available, else TinyFaceDetector)
+ */
+export function getDetectorOptions(inputSize: number = 416, scoreThreshold: number = 0.55) {
+  if (ssdLoaded) {
+    return new faceapi.SsdMobilenetv1Options({
+      minConfidence: scoreThreshold,
+      maxResults: 12,
+    });
+  }
   return new faceapi.TinyFaceDetectorOptions({
     inputSize,
-    scoreThreshold
+    scoreThreshold,
   });
 }
 
@@ -183,7 +226,7 @@ export async function detectSingleFaceForEnrollment(
 }> {
   await loadFaceRecognitionModels();
 
-  const options = getDetectorOptions(416, 0.5);
+  const options = getDetectorOptions(416, 0.6);
   const result = await faceapi
     .detectSingleFace(videoOrCanvas, options)
     .withFaceLandmarks()
@@ -199,70 +242,92 @@ export async function detectSingleFaceForEnrollment(
 
 /**
  * Detects multiple faces in frame and matches against enrolled students in class
+ * using top-2 descriptor scoring + second-best candidate ambiguity margin.
  */
 export async function detectAndRecognizeFaces(
   videoOrCanvas: HTMLVideoElement | HTMLCanvasElement,
   enrolledStudents: EnrolledStudentFace[],
   alreadyAttendedIds: Set<string>,
-  distanceThreshold: number = 0.50, // default 0.50 Euclidean distance
-  inputSize: number = 320
+  distanceThreshold: number = 0.44, // Stricter default Euclidean distance for high accuracy
+  inputSize: number = 416
 ): Promise<DetectedFaceResult[]> {
   await loadFaceRecognitionModels();
 
-  const options = getDetectorOptions(inputSize, 0.45);
+  const options = getDetectorOptions(inputSize, 0.55);
   const fullDetections = await faceapi
     .detectAllFaces(videoOrCanvas, options)
     .withFaceLandmarks()
     .withFaceDescriptors();
 
   const results: DetectedFaceResult[] = [];
+  const MIN_AMBIGUITY_MARGIN = 0.05;
 
   for (const det of fullDetections) {
     const { box, score } = det.detection;
     const descriptor = det.descriptor;
 
-    let bestMatch: {
+    // Skip very small/distant/low-confidence face boxes that cause false positives
+    if (box.width < 52 || box.height < 52 || score < 0.55) {
+      results.push({
+        box: { x: box.x, y: box.y, width: box.width, height: box.height },
+        score,
+        state: 'LOW_CONFIDENCE',
+      });
+      continue;
+    }
+
+    // Score every enrolled student using best + top-2 descriptor blend
+    let bestStudent: {
       studentId: string;
       studentName: string;
       distance: number;
       similarity: number;
     } | null = null;
+    let bestDist = Infinity;
+    let secondBestDist = Infinity;
 
-    let minDistance = Infinity;
-
-    // Compare with enrolled students of the selected class
     for (const student of enrolledStudents) {
-      for (const enrolledDesc of student.descriptors) {
-        const dist = faceapi.euclideanDistance(descriptor, enrolledDesc);
-        if (dist < minDistance) {
-          minDistance = dist;
-          // Calculate similarity score percentage (0-100%)
-          // For normalized 128-D vectors, distance 0.0 => 100%, 0.4 => 80%, 0.5 => 75%, 0.8 => 20%
-          const similarity = Math.max(0, Math.min(100, Math.round((1 - (dist / 1.0)) * 100)));
-          bestMatch = {
-            studentId: student.studentId,
-            studentName: student.studentName,
-            distance: dist,
-            similarity
-          };
-        }
+      if (!student.descriptors || student.descriptors.length === 0) continue;
+      const dists = student.descriptors
+        .map((enrolledDesc) => faceapi.euclideanDistance(descriptor, enrolledDesc))
+        .sort((a, b) => a - b);
+
+      // Blend closest sample (65%) + 2nd closest sample (35%) when >=2 samples exist
+      const effectiveDist =
+        dists.length >= 2 ? dists[0] * 0.65 + dists[1] * 0.35 : dists[0];
+
+      if (effectiveDist < bestDist) {
+        secondBestDist = bestDist;
+        bestDist = effectiveDist;
+        const similarity = Math.max(0, Math.min(100, Math.round((1 - effectiveDist) * 100)));
+        bestStudent = {
+          studentId: student.studentId,
+          studentName: student.studentName,
+          distance: effectiveDist,
+          similarity,
+        };
+      } else if (effectiveDist < secondBestDist) {
+        secondBestDist = effectiveDist;
       }
     }
 
-    let state: DetectedFaceResult['state'] = 'DETECTED';
+    const marginOk =
+      enrolledStudents.length <= 1 ||
+      secondBestDist === Infinity ||
+      secondBestDist - bestDist >= MIN_AMBIGUITY_MARGIN;
 
-    if (bestMatch && minDistance <= distanceThreshold) {
-      if (alreadyAttendedIds.has(bestMatch.studentId)) {
+    let state: DetectedFaceResult['state'] = 'UNKNOWN';
+
+    if (bestStudent && bestDist <= distanceThreshold && marginOk) {
+      if (alreadyAttendedIds.has(bestStudent.studentId)) {
         state = 'ALREADY_ATTENDED';
       } else {
         state = 'RECOGNIZED';
       }
+    } else if (bestStudent && bestDist <= distanceThreshold + 0.12) {
+      state = 'LOW_CONFIDENCE';
     } else {
-      if (minDistance <= distanceThreshold + 0.15) {
-        state = 'LOW_CONFIDENCE';
-      } else {
-        state = 'UNKNOWN';
-      }
+      state = 'UNKNOWN';
     }
 
     results.push({
@@ -270,12 +335,12 @@ export async function detectAndRecognizeFaces(
         x: box.x,
         y: box.y,
         width: box.width,
-        height: box.height
+        height: box.height,
       },
       score,
       descriptor,
-      match: bestMatch || undefined,
-      state
+      match: bestStudent || undefined,
+      state,
     });
   }
 

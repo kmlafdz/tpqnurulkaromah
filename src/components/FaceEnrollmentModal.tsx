@@ -13,6 +13,7 @@ import {
   loadFaceRecognitionModels,
   detectSingleFaceForEnrollment,
   descriptorsToStrings,
+  computeCentroidDescriptor,
 } from '@/lib/faceRecognition';
 import type { FaceQualityCheck } from '@/lib/faceRecognition';
 
@@ -430,7 +431,10 @@ export default function FaceEnrollmentModal({
 
     setSaving(true);
     try {
-      const descriptorsEncoded = descriptorsToStrings(samplesToSave.map(s => s.descriptor));
+      const rawDescriptors = samplesToSave.map(s => s.descriptor);
+      const centroid = computeCentroidDescriptor(rawDescriptors);
+      const descriptorsWithCentroid = centroid ? [...rawDescriptors, centroid] : rawDescriptors;
+      const descriptorsEncoded = descriptorsToStrings(descriptorsWithCentroid);
       const frontSample = samplesToSave.find(s => s.pose === 'FRONT') || samplesToSave[0];
       const thumbnailPhotoUrl = frontSample?.previewUrl || '';
 
@@ -446,7 +450,7 @@ export default function FaceEnrollmentModal({
         sampleCount: samplesToSave.length,
         photoUrl: thumbnailPhotoUrl,
         samples: samplesToSave.map(s => ({ pose: s.pose, previewUrl: s.previewUrl })),
-        modelVersion: 'face-api-1.7.15-tiny-landmark68-128d',
+        modelVersion: 'face-api-1.7.15-ssd-landmark68-128d-v2',
         status: 'ACTIVE',
         updatedAt: new Date().toISOString(),
         createdAt: existingProfile?.createdAt || new Date().toISOString(),

@@ -83,6 +83,11 @@ service cloud.firestore {
     match /teacher_attendance/{docId} { allow read, write: if isSignedIn(); }
     match /group_read_status/{docId} { allow read, write: if isSignedIn(); }
 
+    // ── Direct Private Chat (Wali Santri <-> Guru Kelas) ───────────────────
+    match /direct_messages/{docId} {
+      allow read, write: if isSignedIn();
+    }
+
     // ── Group Chat (Pesan Grup Semua User) ────────────────────────────────
     match /group_messages/{docId} {
       allow read, delete: if isSignedIn();

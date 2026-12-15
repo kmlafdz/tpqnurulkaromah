@@ -17,6 +17,7 @@ import { isNativeApp } from '@/lib/platform';
 import { useAuthStore, type UserRole } from '@/store/authStore';
 import { useAlertConfirm } from '@/components/AlertConfirm';
 import ModalPortal from '@/components/ModalPortal';
+import DirectTeacherChat from '@/components/DirectTeacherChat';
 import { compressQuestionImage } from '@/lib/examTypes';
 import {
   Copy,
@@ -134,6 +135,33 @@ export default function PesanPage() {
   const navigate = useNavigate();
   const currentId = userData?.username || '';
   const currentRole = userData?.role || 'parent';
+
+  const [chatTab, setChatTab] = useState<'group' | 'direct'>('group');
+  const [directUnreadCount, setDirectUnreadCount] = useState(0);
+
+  // Live unread count for private Teacher <-> Parent chat tab
+  useEffect(() => {
+    if (!currentId || (currentRole !== 'parent' && currentRole !== 'teacher')) return;
+    const field = currentRole === 'parent' ? 'studentId' : 'teacherId';
+    const unsub = onSnapshot(
+      collection(db, 'direct_messages'),
+      (snap) => {
+        let count = 0;
+        snap.forEach((d) => {
+          const m = d.data();
+          if (m[field] !== currentId) return;
+          if (currentRole === 'parent' && m.senderRole !== 'parent' && !m.readByParent) {
+            count++;
+          } else if (currentRole === 'teacher' && m.senderRole === 'parent' && !m.readByTeacher) {
+            count++;
+          }
+        });
+        setDirectUnreadCount(count);
+      },
+      () => {}
+    );
+    return () => unsub();
+  }, [currentId, currentRole]);
 
   const [myDisplayName, setMyDisplayName] = useState(currentId || 'Pengguna');
   const [myClassName, setMyClassName] = useState('');
@@ -624,36 +652,82 @@ export default function PesanPage() {
     <div className={containerClass}>
       {/* Full-width Top Header */}
       <header
-        className="bg-gradient-to-r from-[#2E0B85] via-[#4A1BA8] to-[#5A29D6] text-white px-3 sm:px-4 md:px-6 pt-notch md:pt-3 pb-3 flex items-center gap-2.5 sm:gap-3 shrink-0 shadow-sm z-10"
+        className="bg-gradient-to-r from-[#2E0B85] via-[#4A1BA8] to-[#5A29D6] text-white px-3 sm:px-4 md:px-6 pt-notch md:pt-3 pb-2.5 shrink-0 shadow-sm z-10 space-y-2.5"
       >
-        <div className="w-10 h-10 rounded-full bg-white/15 border border-white/25 flex items-center justify-center shrink-0 overflow-hidden p-1.5">
-          <img src="/logo_tpq.png" alt="Logo TPQ" className="w-full h-full object-contain" />
+        <div className="flex items-center gap-2.5 sm:gap-3">
+          <div className="w-10 h-10 rounded-full bg-white/15 border border-white/25 flex items-center justify-center shrink-0 overflow-hidden p-1.5">
+            <img src="/logo_tpq.png" alt="Logo TPQ" className="w-full h-full object-contain" />
+          </div>
+          <div className="min-w-0 flex-1">
+            <h1 className="font-extrabold text-sm md:text-base leading-tight truncate">
+              {chatTab === 'direct'
+                ? currentRole === 'parent'
+                  ? 'Chat Guru Kelas'
+                  : 'Chat Wali Santri'
+                : 'Grup Komunikasi TPQ Nurul Karomah'}
+            </h1>
+            <p className="text-[11px] text-purple-200 truncate">
+              {chatTab === 'direct'
+                ? 'Percakapan pribadi Wali Santri & Guru Kelas'
+                : 'Forum Bersama • Tahan pesan untuk opsi'}
+            </p>
+          </div>
+          {chatTab === 'group' && currentRole === 'admin' && messages.length > 0 && (
+            <button
+              type="button"
+              onClick={handleClearAllChat}
+              disabled={clearingChat}
+              className="px-2.5 py-1.5 rounded-xl bg-rose-500/20 hover:bg-rose-500/35 border border-rose-300/30 text-white text-[11px] font-bold flex items-center gap-1.5 cursor-pointer shrink-0 transition-colors"
+              title="Hapus seluruh isi chat grup"
+            >
+              {clearingChat ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <Trash2 className="w-3.5 h-3.5" />
+              )}
+              <span className="hidden sm:inline">Bersihkan</span>
+            </button>
+          )}
         </div>
-        <div className="min-w-0 flex-1">
-          <h1 className="font-extrabold text-sm md:text-base leading-tight truncate">
-            Grup Komunikasi TPQ Nurul Karomah
-          </h1>
-          <p className="text-[11px] text-purple-200 truncate">
-            Forum Bersama &bull; Tahan pesan untuk opsi
-          </p>
-        </div>
-        {currentRole === 'admin' && messages.length > 0 && (
-          <button
-            type="button"
-            onClick={handleClearAllChat}
-            disabled={clearingChat}
-            className="px-2.5 py-1.5 rounded-xl bg-rose-500/20 hover:bg-rose-500/35 border border-rose-300/30 text-white text-[11px] font-bold flex items-center gap-1.5 cursor-pointer shrink-0 transition-colors"
-            title="Hapus seluruh isi chat grup"
-          >
-            {clearingChat ? (
-              <Loader2 className="w-3.5 h-3.5 animate-spin" />
-            ) : (
-              <Trash2 className="w-3.5 h-3.5" />
-            )}
-            <span className="hidden sm:inline">Bersihkan</span>
-          </button>
+
+        {/* 2-Tab Switcher for Parent & Teacher: Grup TPQ vs Chat Guru/Wali */}
+        {(currentRole === 'parent' || currentRole === 'teacher') && (
+          <div className="grid grid-cols-2 gap-1.5 bg-black/20 p-1 rounded-2xl">
+            <button
+              type="button"
+              onClick={() => setChatTab('group')}
+              className={`py-1.5 px-3 rounded-xl text-xs font-extrabold transition-all cursor-pointer ${
+                chatTab === 'group'
+                  ? 'bg-white text-[#2E0B85] shadow-xs'
+                  : 'text-purple-100 hover:bg-white/10'
+              }`}
+            >
+              Grup TPQ
+            </button>
+            <button
+              type="button"
+              onClick={() => setChatTab('direct')}
+              className={`py-1.5 px-3 rounded-xl text-xs font-extrabold transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
+                chatTab === 'direct'
+                  ? 'bg-white text-[#2E0B85] shadow-xs'
+                  : 'text-purple-100 hover:bg-white/10'
+              }`}
+            >
+              <span>{currentRole === 'parent' ? 'Chat Guru' : 'Chat Wali'}</span>
+              {directUnreadCount > 0 && (
+                <span className="min-w-[18px] h-[18px] px-1 rounded-full bg-rose-500 text-white text-[10px] font-black flex items-center justify-center">
+                  {directUnreadCount > 99 ? '99+' : directUnreadCount}
+                </span>
+              )}
+            </button>
+          </div>
         )}
       </header>
+
+      {chatTab === 'direct' && (currentRole === 'parent' || currentRole === 'teacher') ? (
+        <DirectTeacherChat myDisplayName={myDisplayName} />
+      ) : (
+        <>
 
       {/* Scrollable Messages Stream with Chat Wallpaper */}
       <div className="relative flex-1 overflow-hidden flex flex-col">
@@ -1092,6 +1166,8 @@ export default function PesanPage() {
         </div>
       )}
       </ModalPortal>
+        </>
+      )}
     </div>
   );
 }
