@@ -1,7 +1,7 @@
 {
-  "version": "1.0.2",
-  "versionCode": 10002,
+  "version": "1.0.3",
+  "versionCode": 10003,
   "apkUrl": "https://tpq-fcm-relay.kemzkun.workers.dev/download/TPQ.Nurul.Karomah.apk",
-  "releaseNotes": "Perbaikan lengkap izin aplikasi Android: akses Kamera (Absensi QR, Absensi Wajah & Daftar Wajah), Lokasi GPS (Absensi Guru), penyimpanan media, serta pemutaran audio & pratinjau dokumen.",
+  "releaseNotes": "Fitur baru: Akun khusus Santri (username unik, portal belajar, hafalan Juz 30, latihan soal, kartu QR & grup kelas), Chat pribadi Wali-Guru Kelas, peningkatan akurasi Absensi Wajah AI, serta desain baru ID Card sisi depan & belakang.",
   "mandatory": true
 }
