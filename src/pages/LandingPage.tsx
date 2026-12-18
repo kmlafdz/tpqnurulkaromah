@@ -326,13 +326,33 @@ export default function LandingPage() {
     return () => unsubscribe();
   }, []);
 
-  // Helper: get teacher photo by name (fuzzy: first word match fallback)
+  // Helper: get teacher photo by name (handles spaces, punctuation, and academic degrees like "Fitriyani, S. Pd.I" <-> "Fitri Yani")
   const getTeacherPhoto = (name: string): string | undefined => {
     const key = name.trim().toLowerCase();
     if (teacherPhotoMap[key]) return teacherPhotoMap[key];
-    // Try partial match (first word of name)
-    const firstWord = key.split(' ')[0];
-    const found = Object.keys(teacherPhotoMap).find(k => k.startsWith(firstWord));
+
+    const toCompact = (str: string) =>
+      str
+        .split(',')[0]
+        .toLowerCase()
+        .replace(/[^a-z0-9]/g, '');
+
+    const targetCompact = toCompact(name);
+    if (targetCompact) {
+      const exactCompact = Object.keys(teacherPhotoMap).find((k) => toCompact(k) === targetCompact);
+      if (exactCompact) return teacherPhotoMap[exactCompact];
+
+      const partialCompact = Object.keys(teacherPhotoMap).find((k) => {
+        const c = toCompact(k);
+        return c.length >= 4 && (c.startsWith(targetCompact) || targetCompact.startsWith(c));
+      });
+      if (partialCompact) return teacherPhotoMap[partialCompact];
+    }
+
+    const firstWord = key.split(',')[0].trim().split(/\s+/)[0].replace(/[^a-z0-9]/g, '');
+    const found = firstWord
+      ? Object.keys(teacherPhotoMap).find((k) => k.replace(/[^a-z0-9\s]/g, '').startsWith(firstWord))
+      : undefined;
     return found ? teacherPhotoMap[found] : undefined;
   };
 
