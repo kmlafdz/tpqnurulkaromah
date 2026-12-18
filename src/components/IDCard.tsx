@@ -20,23 +20,19 @@ interface SystemCardMeta {
   tpqName: string;
   address: string;
   whatsapp: string;
-  principalName: string;
-  academicYear: string;
 }
 
 const DEFAULT_META: SystemCardMeta = {
   tpqName: 'TPQ NURUL KAROMAH',
   address: 'Jl. Masjid Nurul Karomah No. 12',
   whatsapp: '+62 812-8080-4211',
-  principalName: 'Kepala TPQ Nurul Karomah',
-  academicYear: '2026 - 2027',
 };
 
 const CARD_BG_PATTERN =
   "url(\"data:image/svg+xml,%3Csvg width='64' height='64' viewBox='0 0 64 64' xmlns='http://www.w3.org/2000/svg'%3E%3Cg fill='none' stroke='%236D28D9' stroke-opacity='0.045' stroke-width='1'%3E%3Cpath d='M32 6 L38 26 L58 32 L38 38 L32 58 L26 38 L6 32 L26 26 Z'/%3E%3Ccircle cx='32' cy='32' r='10'/%3E%3C/g%3E%3C/svg%3E\")";
 
 const HEADER_BG_PATTERN =
-  "url(\"data:image/svg+xml,%3Csvg width='48' height='48' viewBox='0 0 48 48' xmlns='http://www.w3.org/2000/svg'%3E%3Cg fill='none' stroke='%23ffffff' stroke-opacity='0.16' stroke-width='1'%3E%3Cpath d='M24 4 L29 19 L44 24 L29 29 L24 44 L19 29 L4 24 L19 19 Z'/%3E%3Crect x='14' y='14' width='20' height='20' transform='rotate(45 24 24)'/%3E%3Ccircle cx='24' cy='24' r='4'/%3E%3C/g%3E%3C/svg%3E\"), linear-gradient(145deg, #3B0764 0%, #6D28D9 58%, #7C3AED 100%)";
+  "url(\"data:image/svg+xml,%3Csvg width='48' height='48' viewBox='0 0 48 48' xmlns='http://www.w3.org/2000/svg'%3E%3Cg fill='none' stroke='%23ffffff' stroke-opacity='0.14' stroke-width='1'%3E%3Cpath d='M24 4 L29 19 L44 24 L29 29 L24 44 L19 29 L4 24 L19 19 Z'/%3E%3Crect x='14' y='14' width='20' height='20' transform='rotate(45 24 24)'/%3E%3Ccircle cx='24' cy='24' r='4'/%3E%3C/g%3E%3C/svg%3E\"), linear-gradient(145deg, #3B0764 0%, #6D28D9 58%, #7C3AED 100%)";
 
 export default function IDCard({ id, name, role, subText, photoUrl }: IDCardProps) {
   const frontCaptureRef = useRef<HTMLDivElement>(null);
@@ -58,7 +54,7 @@ export default function IDCard({ id, name, role, subText, photoUrl }: IDCardProp
     return () => window.removeEventListener('resize', handleResize);
   }, []);
 
-  // Load real TPQ info (name, address, whatsapp, principalName, academicYear) from Firestore
+  // Load real TPQ info (name, address, whatsapp) from Firestore
   useEffect(() => {
     let active = true;
     getDoc(doc(db, 'settings', 'system'))
@@ -69,8 +65,6 @@ export default function IDCard({ id, name, role, subText, photoUrl }: IDCardProp
           tpqName: (d.tpqName || DEFAULT_META.tpqName).toUpperCase(),
           address: d.address || DEFAULT_META.address,
           whatsapp: d.whatsapp || DEFAULT_META.whatsapp,
-          principalName: d.principalName || DEFAULT_META.principalName,
-          academicYear: d.academicYear || DEFAULT_META.academicYear,
         });
       })
       .catch(() => {});
@@ -183,7 +177,7 @@ export default function IDCard({ id, name, role, subText, photoUrl }: IDCardProp
 
   const renderFrontCard = () => (
     <div style={cardShellStyle}>
-      {/* Header Ungu + Motif Geometris Islami */}
+      {/* Header Ungu Melengkung (Pure CSS border-radius agar 100% akurat di html2canvas) */}
       <div
         style={{
           position: 'relative',
@@ -192,7 +186,9 @@ export default function IDCard({ id, name, role, subText, photoUrl }: IDCardProp
           backgroundSize: '44px 44px, 100% 100%',
           color: '#FFFFFF',
           textAlign: 'center',
-          padding: '12px 20px 54px',
+          padding: '12px 20px 64px',
+          borderBottomLeftRadius: '50% 34px',
+          borderBottomRightRadius: '50% 34px',
         }}
       >
         {/* Lanyard slot */}
@@ -207,19 +203,15 @@ export default function IDCard({ id, name, role, subText, photoUrl }: IDCardProp
             border: '1px solid rgba(255, 255, 255, 0.45)',
           }}
         />
-        {/* Logo Box */}
+        {/* Logo Tanpa Background & Diperbesar */}
         <div
           style={{
-            width: '44px',
-            height: '44px',
-            margin: '0 auto 8px',
-            borderRadius: '12px',
-            backgroundColor: 'rgba(255, 255, 255, 0.16)',
-            border: '1px solid rgba(255, 255, 255, 0.32)',
+            width: '60px',
+            height: '60px',
+            margin: '0 auto 6px',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
-            padding: '5px',
           }}
         >
           <img
@@ -252,29 +244,13 @@ export default function IDCard({ id, name, role, subText, photoUrl }: IDCardProp
         >
           Taman Pendidikan Al-Qur&apos;an
         </div>
-        {/* Curved White Wave */}
-        <svg
-          style={{
-            position: 'absolute',
-            bottom: 0,
-            left: 0,
-            width: '100%',
-            height: '36px',
-            display: 'block',
-          }}
-          viewBox="0 0 324 36"
-          preserveAspectRatio="none"
-          fill="#FFFFFF"
-        >
-          <path d="M0,12 C88,42 236,42 324,12 L324,36 L0,36 Z" />
-        </svg>
       </div>
 
       {/* Bingkai Foto */}
       <div
         style={{
           position: 'relative',
-          marginTop: '-48px',
+          marginTop: '-54px',
           display: 'flex',
           justifyContent: 'center',
           zIndex: 2,
@@ -343,7 +319,7 @@ export default function IDCard({ id, name, role, subText, photoUrl }: IDCardProp
       <div
         style={{
           flex: 1,
-          padding: '12px 24px 16px',
+          padding: '14px 24px 18px',
           display: 'flex',
           flexDirection: 'column',
           justifyContent: 'space-between',
@@ -370,7 +346,7 @@ export default function IDCard({ id, name, role, subText, photoUrl }: IDCardProp
           </span>
           <h2
             style={{
-              fontSize: '18px',
+              fontSize: '19px',
               fontWeight: 800,
               color: '#2E1065',
               lineHeight: 1.25,
@@ -382,13 +358,13 @@ export default function IDCard({ id, name, role, subText, photoUrl }: IDCardProp
           </h2>
         </div>
 
-        {/* Info Box */}
+        {/* Info Box (Tanpa Masa Berlaku) */}
         <div
           style={{
             backgroundColor: 'rgba(255, 255, 255, 0.96)',
             border: '1px solid #DDD6FE',
             borderRadius: '12px',
-            padding: '12px',
+            padding: '12px 14px',
             textAlign: 'left',
             boxShadow: '0 2px 8px rgba(109, 40, 217, 0.05)',
           }}
@@ -398,8 +374,8 @@ export default function IDCard({ id, name, role, subText, photoUrl }: IDCardProp
               display: 'flex',
               justifyContent: 'space-between',
               alignItems: 'center',
-              fontSize: '11px',
-              paddingBottom: '6px',
+              fontSize: '11.5px',
+              paddingBottom: '8px',
               borderBottom: '1px solid #DDD6FE',
               gap: '8px',
             }}
@@ -417,9 +393,8 @@ export default function IDCard({ id, name, role, subText, photoUrl }: IDCardProp
               display: 'flex',
               justifyContent: 'space-between',
               alignItems: 'center',
-              fontSize: '11px',
-              padding: '6px 0',
-              borderBottom: '1px solid #DDD6FE',
+              fontSize: '11.5px',
+              paddingTop: '8px',
               gap: '8px',
             }}
           >
@@ -435,20 +410,6 @@ export default function IDCard({ id, name, role, subText, photoUrl }: IDCardProp
             >
               {cleanSubText}
             </span>
-          </div>
-
-          <div
-            style={{
-              display: 'flex',
-              justifyContent: 'space-between',
-              alignItems: 'center',
-              fontSize: '11px',
-              paddingTop: '6px',
-              gap: '8px',
-            }}
-          >
-            <span style={{ color: '#5B5370', fontWeight: 500 }}>Masa Berlaku</span>
-            <span style={{ color: '#2E1065', fontWeight: 700 }}>{meta.academicYear}</span>
           </div>
         </div>
       </div>
@@ -501,7 +462,7 @@ export default function IDCard({ id, name, role, subText, photoUrl }: IDCardProp
 
   const renderBackCard = () => (
     <div style={cardShellStyle}>
-      {/* Header Belakang */}
+      {/* Header Belakang Melengkung (Pure CSS border-radius) */}
       <div
         style={{
           position: 'relative',
@@ -511,6 +472,8 @@ export default function IDCard({ id, name, role, subText, photoUrl }: IDCardProp
           color: '#FFFFFF',
           textAlign: 'center',
           padding: '12px 20px 24px',
+          borderBottomLeftRadius: '50% 18px',
+          borderBottomRightRadius: '50% 18px',
         }}
       >
         <div
@@ -547,28 +510,13 @@ export default function IDCard({ id, name, role, subText, photoUrl }: IDCardProp
         >
           TPQ Nurul Karomah
         </div>
-        <svg
-          style={{
-            position: 'absolute',
-            bottom: 0,
-            left: 0,
-            width: '100%',
-            height: '16px',
-            display: 'block',
-          }}
-          viewBox="0 0 324 16"
-          preserveAspectRatio="none"
-          fill="#FFFFFF"
-        >
-          <path d="M0,0 C108,16 216,16 324,0 L324,16 L0,16 Z" />
-        </svg>
       </div>
 
-      {/* Badan Kartu Belakang */}
+      {/* Badan Kartu Belakang (Tanpa Tanda Tangan) */}
       <div
         style={{
           flex: 1,
-          padding: '16px 20px 12px',
+          padding: '16px 20px 14px',
           display: 'flex',
           flexDirection: 'column',
           justifyContent: 'space-between',
@@ -655,69 +603,45 @@ export default function IDCard({ id, name, role, subText, photoUrl }: IDCardProp
           </p>
         </div>
 
-        {/* QR Code + Tanda Tangan */}
+        {/* QR Code Terpusat */}
         <div
           style={{
             display: 'flex',
-            alignItems: 'flex-end',
-            justifyContent: 'space-between',
-            gap: '12px',
+            flexDirection: 'column',
+            alignItems: 'center',
+            justifyContent: 'center',
+            paddingTop: '4px',
           }}
         >
-          <div style={{ textAlign: 'center' }}>
-            <div
-              style={{
-                width: '68px',
-                height: '68px',
-                padding: '5px',
-                borderRadius: '8px',
-                backgroundColor: '#FFFFFF',
-                border: '1px solid #DDD6FE',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-              }}
-            >
-              <QRCodeCanvas value={id} size={56} level="H" fgColor="#3B0764" bgColor="#FFFFFF" />
-            </div>
-            <span
-              style={{
-                display: 'block',
-                fontSize: '9px',
-                fontWeight: 600,
-                color: '#5B5370',
-                marginTop: '4px',
-                letterSpacing: '0.06em',
-                fontFamily: 'monospace',
-              }}
-            >
-              {id}
-            </span>
-          </div>
-
           <div
             style={{
-              flex: 1,
-              textAlign: 'center',
-              fontSize: '10px',
-              color: '#5B5370',
+              width: '92px',
+              height: '92px',
+              padding: '6px',
+              borderRadius: '10px',
+              backgroundColor: '#FFFFFF',
+              border: '1px solid #DDD6FE',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              boxShadow: '0 2px 8px rgba(109, 40, 217, 0.08)',
             }}
           >
-            <p style={{ margin: 0 }}>Mengetahui,</p>
-            <p style={{ margin: '1px 0 0', fontWeight: 600, color: '#2E1065' }}>
-              Kepala TPQ Nurul Karomah
-            </p>
-            <div
-              style={{
-                height: '34px',
-                margin: '4px 10px',
-                borderBottom: '1px dashed #A78BFA',
-              }}
-            />
-            <p style={{ margin: 0, fontSize: '10.5px', fontWeight: 700, color: '#2E1065' }}>
-              {meta.principalName}
-            </p>
+            <QRCodeCanvas value={id} size={78} level="H" fgColor="#3B0764" bgColor="#FFFFFF" />
           </div>
+          <span
+            style={{
+              display: 'block',
+              fontSize: '10px',
+              fontWeight: 700,
+              color: '#5B5370',
+              marginTop: '5px',
+              letterSpacing: '0.08em',
+              fontFamily: 'monospace',
+            }}
+          >
+            {id}
+          </span>
         </div>
       </div>
 
