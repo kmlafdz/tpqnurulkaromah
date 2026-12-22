@@ -360,7 +360,7 @@ export class GameBgmPlayer {
   }
 }
 
-// ── Contextual Indonesian Voice-Over (Web Speech API, zero extra assets) ─────
+// ── Contextual Indonesian Voice-Over (MP3 assets from /audio/vo/) ────────────
 export type GameVoiceEvent =
   | 'runner_correct'
   | 'runner_wrong'
@@ -371,28 +371,66 @@ export type GameVoiceEvent =
   | 'susun_wrong'
   | 'gameover';
 
-const VOICE_LINES: Record<GameVoiceEvent, string[]> = {
-  runner_correct: ['Yeay, benar!', 'Hebat, lanjutkan!', 'Masya Allah, tepat!', 'Keren sekali!'],
-  runner_wrong: ['Hm, coba lagi ya!', 'Ups, kurang tepat', 'Ayo fokus lagi!'],
-  runner_shield: ['Aman! Perisai melindungimu!'],
-  runner_booster: ['Asyik, dapat booster!', 'Mantap, kekuatan aktif!'],
-  susun_correct: ['Yeay, tepat!', 'Benar sekali!', 'Hebat, lanjut!'],
-  susun_surah_done: ['Yeay, berhasil! Surat selesai!', 'Masya Allah, hafalanmu keren!'],
-  susun_wrong: ['Hm, coba lagi ya!', 'Ups, urutannya belum pas'],
-  gameover: ['Permainan selesai, semangat terus belajarnya!'],
+const VOICE_FILES: Record<GameVoiceEvent, string[]> = {
+  runner_correct: [
+    '/audio/vo/runner_correct_1.mp3',
+    '/audio/vo/runner_correct_2.mp3',
+    '/audio/vo/runner_correct_3.mp3',
+    '/audio/vo/runner_correct_4.mp3',
+  ],
+  runner_wrong: [
+    '/audio/vo/runner_wrong_1.mp3',
+    '/audio/vo/runner_wrong_2.mp3',
+    '/audio/vo/runner_wrong_3.mp3',
+  ],
+  runner_shield: ['/audio/vo/runner_shield_1.mp3'],
+  runner_booster: [
+    '/audio/vo/runner_booster_1.mp3',
+    '/audio/vo/runner_booster_2.mp3',
+  ],
+  susun_correct: [
+    '/audio/vo/susun_correct_1.mp3',
+    '/audio/vo/susun_correct_2.mp3',
+    '/audio/vo/susun_correct_3.mp3',
+  ],
+  susun_surah_done: [
+    '/audio/vo/susun_surah_done_1.mp3',
+    '/audio/vo/susun_surah_done_2.mp3',
+  ],
+  susun_wrong: [
+    '/audio/vo/susun_wrong_1.mp3',
+    '/audio/vo/susun_wrong_2.mp3',
+  ],
+  gameover: ['/audio/vo/gameover_1.mp3'],
 };
 
+const audioCache = new Map<string, HTMLAudioElement>();
+let activeVoiceAudio: HTMLAudioElement | null = null;
 let lastVoiceAt = 0;
 
+function getVoiceAudio(src: string): HTMLAudioElement {
+  let el = audioCache.get(src);
+  if (!el) {
+    el = new Audio(src);
+    el.preload = 'auto';
+    el.volume = 0.95;
+    audioCache.set(src, el);
+  }
+  return el;
+}
+
 export function stopGameVoice() {
-  if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
-  try {
-    window.speechSynthesis.cancel();
-  } catch {}
+  if (activeVoiceAudio) {
+    try {
+      activeVoiceAudio.pause();
+      activeVoiceAudio.currentTime = 0;
+    } catch {}
+    activeVoiceAudio = null;
+  }
 }
 
 export function speakGameVoice(event: GameVoiceEvent, muted: boolean) {
-  if (muted || typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+  if (muted || typeof window === 'undefined' || typeof Audio === 'undefined') return;
   const now = Date.now();
   // Avoid overlapping rapid chatter on fast consecutive taps
   if (event !== 'gameover' && event !== 'susun_surah_done' && now - lastVoiceAt < 650) {
@@ -401,23 +439,17 @@ export function speakGameVoice(event: GameVoiceEvent, muted: boolean) {
   lastVoiceAt = now;
 
   try {
-    const synth = window.speechSynthesis;
-    const pool = VOICE_LINES[event];
-    const text = pool[Math.floor(Math.random() * pool.length)];
-    synth.cancel();
+    const pool = VOICE_FILES[event];
+    const src = pool[Math.floor(Math.random() * pool.length)];
+    stopGameVoice();
 
-    const utter = new SpeechSynthesisUtterance(text);
-    utter.lang = 'id-ID';
-    utter.rate = 1.08;
-    utter.pitch = 1.15;
-    utter.volume = 0.95;
-
-    const voices = synth.getVoices();
-    const idVoice =
-      voices.find((v) => v.lang.toLowerCase().startsWith('id')) ||
-      voices.find((v) => v.lang.toLowerCase().includes('indones'));
-    if (idVoice) utter.voice = idVoice;
-
-    synth.speak(utter);
+    const audio = getVoiceAudio(src);
+    audio.currentTime = 0;
+    audio.volume = 0.95;
+    activeVoiceAudio = audio;
+    const playPromise = audio.play();
+    if (playPromise && typeof playPromise.catch === 'function') {
+      playPromise.catch(() => {});
+    }
   } catch {}
 }
