@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
   collection,
   deleteDoc,
@@ -8,22 +8,34 @@ import {
   onSnapshot,
   query,
   setDoc,
+  updateDoc,
   where,
 } from 'firebase/firestore';
 import { db } from '@/lib/firebase';
 import { sendPushNotification } from '@/lib/pushSender';
 import { useAuthStore } from '@/store/authStore';
 import { useAlertConfirm } from '@/components/AlertConfirm';
+import ModalPortal from '@/components/ModalPortal';
 import { compressQuestionImage } from '@/lib/examTypes';
 import {
+  Copy,
   ImagePlus,
   Loader2,
   MessageCircle,
+  Pencil,
+  Reply,
   Send,
   Trash2,
   Users,
   X,
 } from '@/components/VadivamIcons';
+
+interface ClassMessageReply {
+  id: string;
+  senderName: string;
+  text: string;
+  hasImage?: boolean;
+}
 
 export interface ClassGroupMessage {
   id: string;
@@ -33,7 +45,19 @@ export interface ClassGroupMessage {
   senderRole: 'teacher' | 'student' | 'admin';
   text: string;
   imageDataUrl?: string;
+  replyTo?: ClassMessageReply;
+  editedAt?: string;
   createdAt: string;
+}
+
+const EDIT_WINDOW_MS = 5 * 60 * 1000; // 5 menit
+
+function canEditClassMsg(msg: ClassGroupMessage, currentId: string): boolean {
+  if (msg.senderId !== currentId) return false;
+  if (!msg.text) return false;
+  const created = new Date(msg.createdAt).getTime();
+  if (Number.isNaN(created)) return false;
+  return Date.now() - created <= EDIT_WINDOW_MS;
 }
 
 function formatDayLabel(iso: string): string {
@@ -60,7 +84,6 @@ function formatShortTime(iso?: string): string {
 }
 
 interface ClassGroupChatProps {
-  /** Optional override when embedded inside Pesan.tsx for teachers */
   showHeader?: boolean;
   myDisplayNameOverride?: string;
 }
@@ -85,8 +108,17 @@ export default function ClassGroupChat({
   const [lightboxImage, setLightboxImage] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
 
+  // Reply, Edit, Hold-Action Menu (matching Pesan.tsx)
+  const [replyingTo, setReplyingTo] = useState<ClassGroupMessage | null>(null);
+  const [editingMsg, setEditingMsg] = useState<ClassGroupMessage | null>(null);
+  const [actionMenuMsg, setActionMenuMsg] = useState<ClassGroupMessage | null>(null);
+
   const fileInputRef = useRef<HTMLInputElement | null>(null);
-  const scrollRef = useRef<HTMLDivElement | null>(null);
+  const inputRef = useRef<HTMLInputElement | null>(null);
+  const scrollContainerRef = useRef<HTMLDivElement | null>(null);
+  const hasInitialScrolledRef = useRef(false);
+  const prevMsgCountRef = useRef(0);
+  const holdTimerRef = useRef<number | null>(null);
 
   // 1. Resolve class name & display name
   useEffect(() => {
@@ -146,7 +178,7 @@ export default function ClassGroupChat({
     };
   }, [currentId, currentRole, studentNis, myDisplayNameOverride]);
 
-  // 2. Real-time listener for class_group_messages scoped to this class
+  // 2. Real-time listener for class_group_messages
   useEffect(() => {
     if (!className) return;
     const q = query(collection(db, 'class_group_messages'), where('className', '==', className));
@@ -167,12 +199,44 @@ export default function ClassGroupChat({
     return () => unsub();
   }, [className]);
 
-  // Auto-scroll to bottom
-  useEffect(() => {
-    const el = scrollRef.current;
-    if (!el) return;
-    el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' });
-  }, [messages.length]);
+  // 3. Instant scroll to bottom on first render, vertical-only smooth scroll on new messages
+  useLayoutEffect(() => {
+    const el = scrollContainerRef.current;
+    if (!el || loading) return;
+    if (!hasInitialScrolledRef.current) {
+      el.scrollTop = el.scrollHeight;
+      hasInitialScrolledRef.current = true;
+      prevMsgCountRef.current = messages.length;
+      return;
+    }
+    if (messages.length > prevMsgCountRef.current) {
+      el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' });
+    }
+    prevMsgCountRef.current = messages.length;
+  }, [messages.length, loading]);
+
+  const startBubbleHold = (msg: ClassGroupMessage) => {
+    if (holdTimerRef.current) window.clearTimeout(holdTimerRef.current);
+    holdTimerRef.current = window.setTimeout(() => {
+      setActionMenuMsg(msg);
+      holdTimerRef.current = null;
+    }, 450);
+  };
+
+  const cancelBubbleHold = () => {
+    if (holdTimerRef.current) {
+      window.clearTimeout(holdTimerRef.current);
+      holdTimerRef.current = null;
+    }
+  };
+
+  const scrollToMessage = (msgId: string) => {
+    const container = scrollContainerRef.current;
+    const target = document.getElementById(`class-msg-${msgId}`);
+    if (!container || !target) return;
+    const targetTop = target.offsetTop - container.clientHeight / 2 + target.clientHeight / 2;
+    container.scrollTo({ top: Math.max(0, targetTop), behavior: 'smooth' });
+  };
 
   const handlePickImage = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -191,6 +255,30 @@ export default function ClassGroupChat({
     const trimmed = messageInput.trim();
     if ((!trimmed && !pendingImage) || sending || !className) return;
 
+    // Handle Edit mode
+    if (editingMsg) {
+      if (!trimmed) return;
+      if (!canEditClassMsg(editingMsg, currentId)) {
+        setEditingMsg(null);
+        showAlert('Batas Edit Habis', 'Pesan hanya bisa diedit maksimal 5 menit setelah dikirim.', 'warning');
+        return;
+      }
+      setSending(true);
+      try {
+        await updateDoc(doc(db, 'class_group_messages', editingMsg.id), {
+          text: trimmed,
+          editedAt: new Date().toISOString(),
+        });
+        setEditingMsg(null);
+        setMessageInput('');
+      } catch {
+        showAlert('Gagal', 'Tidak dapat mengedit pesan.', 'error');
+      } finally {
+        setSending(false);
+      }
+      return;
+    }
+
     setSending(true);
     try {
       const id = `cmsg_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
@@ -201,14 +289,25 @@ export default function ClassGroupChat({
         senderRole: currentRole === 'teacher' ? 'teacher' : currentRole === 'admin' ? 'admin' : 'student',
         text: trimmed,
         ...(pendingImage ? { imageDataUrl: pendingImage } : {}),
+        ...(replyingTo
+          ? {
+              replyTo: {
+                id: replyingTo.id,
+                senderName: replyingTo.senderName,
+                text: replyingTo.text || (replyingTo.imageDataUrl ? '📷 Gambar' : ''),
+                hasImage: Boolean(replyingTo.imageDataUrl),
+              },
+            }
+          : {}),
         createdAt: new Date().toISOString(),
       };
 
       await setDoc(doc(db, 'class_group_messages', id), payload);
       setMessageInput('');
       setPendingImage(null);
+      setReplyingTo(null);
 
-      // Notify teacher & student accounts in this class
+      // Push notification to teacher & students in this class
       try {
         const targets: string[] = [];
         const sSnap = await getDocs(
@@ -260,16 +359,16 @@ export default function ClassGroupChat({
 
   if (loading) {
     return (
-      <div className="flex-1 flex flex-col items-center justify-center text-slate-400 gap-2 bg-[#F1F0F7]">
+      <div className="h-full w-full flex flex-col items-center justify-center text-slate-400 gap-2 bg-[#F1F0F7]">
         <Loader2 className="w-7 h-7 animate-spin text-[#5A29D6]" />
-        <p className="text-xs font-medium">Memuat grup kelas...</p>
+        <p className="text-xs font-medium">Memuat percakapan kelas...</p>
       </div>
     );
   }
 
   if (!className) {
     return (
-      <div className="flex-1 flex flex-col items-center justify-center text-center px-6 space-y-2 bg-[#F1F0F7]">
+      <div className="h-full w-full flex flex-col items-center justify-center text-center px-6 space-y-2 bg-[#F1F0F7]">
         <div className="w-14 h-14 rounded-full bg-purple-100 text-[#5A29D6] flex items-center justify-center">
           <Users className="w-7 h-7" />
         </div>
@@ -283,37 +382,38 @@ export default function ClassGroupChat({
 
   return (
     <div className="h-full w-full flex flex-col bg-[#F1F0F7] overflow-hidden">
-      {showHeader && (
-        <header className="bg-gradient-to-r from-[#2E0B85] via-[#4A1BA8] to-[#5A29D6] text-white px-4 pt-notch md:pt-3 pb-3 flex items-center gap-3 shrink-0 shadow-sm z-10">
-          <div className="w-10 h-10 rounded-full bg-white/15 border border-white/25 flex items-center justify-center shrink-0">
-            <Users className="w-5 h-5 text-emerald-300" />
+      {/* Top Header matching Pesan.tsx */}
+      {showHeader ? (
+        <header className="bg-gradient-to-r from-[#2E0B85] via-[#4A1BA8] to-[#5A29D6] text-white px-3 sm:px-4 md:px-6 pt-notch md:pt-3 pb-3 flex items-center gap-2.5 sm:gap-3 shrink-0 shadow-sm z-10">
+          <div className="w-10 h-10 rounded-full bg-white/15 border border-white/25 flex items-center justify-center shrink-0 overflow-hidden p-1.5">
+            <img src="/logo_tpq.png" alt="Logo TPQ" className="w-full h-full object-contain" />
           </div>
           <div className="min-w-0 flex-1">
             <h1 className="font-extrabold text-sm md:text-base leading-tight truncate">
-              Grup {className}
+              Grup {className} — TPQ Nurul Karomah
             </h1>
             <p className="text-[11px] text-purple-200 truncate">
-              {teacherName ? `Pembimbing: ${teacherName}` : 'Grup Belajar Guru & Santri'}
+              {teacherName ? `${teacherName} • Tahan pesan untuk opsi` : 'Grup Belajar Kelas • Tahan pesan untuk opsi'}
             </p>
           </div>
         </header>
-      )}
-
-      {!showHeader && (
-        <div className="bg-white/95 border-b border-slate-200 px-4 py-2 flex items-center justify-between gap-2 shrink-0 z-10">
-          <div className="flex items-center gap-2 min-w-0">
-            <span className="w-7 h-7 rounded-full bg-emerald-100 text-emerald-700 flex items-center justify-center shrink-0">
-              <Users className="w-4 h-4" />
-            </span>
-            <div className="min-w-0">
-              <p className="text-xs font-extrabold text-slate-900 truncate">Grup {className} (Guru &amp; Santri)</p>
-              <p className="text-[10px] text-slate-500 truncate">Khusus diskusi belajar santri {className}</p>
-            </div>
+      ) : (
+        <div className="bg-white/95 border-b border-slate-200 px-4 py-2 flex items-center gap-2 shrink-0 z-10">
+          <span className="w-7 h-7 rounded-full bg-emerald-100 text-emerald-700 flex items-center justify-center shrink-0">
+            <Users className="w-4 h-4" />
+          </span>
+          <div className="min-w-0">
+            <p className="text-xs font-extrabold text-slate-900 truncate">
+              Grup {className} (Guru &amp; Santri)
+            </p>
+            <p className="text-[10px] text-slate-500 truncate">
+              Diskusi belajar kelas • Tahan pesan untuk opsi
+            </p>
           </div>
         </div>
       )}
 
-      {/* Wallpaper + Messages */}
+      {/* Scrollable Messages Stream with Chat Wallpaper */}
       <div className="relative flex-1 overflow-hidden flex flex-col">
         <div
           className="absolute inset-0 bg-cover bg-center pointer-events-none"
@@ -322,19 +422,19 @@ export default function ClassGroupChat({
         <div className="absolute inset-0 bg-[#F1F0F7]/45 pointer-events-none" />
 
         <div
-          ref={scrollRef}
+          ref={scrollContainerRef}
           className="relative z-10 flex-1 overflow-y-auto px-3 sm:px-6 py-4 space-y-2.5 no-scrollbar"
         >
           {messages.length === 0 ? (
             <div className="h-full flex flex-col items-center justify-center text-center px-6 space-y-2">
-              <div className="w-12 h-12 rounded-full bg-white/90 text-[#5A29D6] flex items-center justify-center shadow-xs">
-                <MessageCircle className="w-6 h-6" />
+              <div className="w-14 h-14 rounded-full bg-purple-100 text-[#5A29D6] flex items-center justify-center">
+                <MessageCircle className="w-7 h-7" />
               </div>
-              <p className="font-bold text-sm text-slate-800 bg-white/85 px-3 py-1 rounded-full">
+              <p className="font-bold text-sm text-slate-700 bg-white/85 px-3 py-1 rounded-full">
                 Belum ada pesan di Grup {className}
               </p>
-              <p className="text-xs text-slate-600 max-w-xs bg-white/75 px-3 py-1.5 rounded-xl">
-                Ruang diskusi khusus antara guru dan santri {className}.
+              <p className="text-xs text-slate-500 max-w-xs bg-white/80 px-3 py-1.5 rounded-xl">
+                Kirim pesan pertama untuk berdiskusi bersama Guru dan teman-teman {className}.
               </p>
             </div>
           ) : (
@@ -345,7 +445,8 @@ export default function ClassGroupChat({
               const dayLabel = formatDayLabel(msg.createdAt);
               const prevDayLabel = prevMsg ? formatDayLabel(prevMsg.createdAt) : '';
               const showDateDivider = dayLabel !== prevDayLabel;
-              const showSenderHeader = !isMine && (!prevMsg || prevMsg.senderId !== msg.senderId || showDateDivider);
+              const showSenderHeader =
+                !isMine && (!prevMsg || prevMsg.senderId !== msg.senderId || showDateDivider);
 
               return (
                 <React.Fragment key={msg.id}>
@@ -357,9 +458,20 @@ export default function ClassGroupChat({
                     </div>
                   )}
 
-                  <div className={`flex ${isMine ? 'justify-end' : 'justify-start'}`}>
+                  <div
+                    id={`class-msg-${msg.id}`}
+                    className={`flex transition-all ${isMine ? 'justify-end' : 'justify-start'}`}
+                  >
                     <div
-                      className={`max-w-[85%] sm:max-w-[70%] rounded-2xl px-3.5 py-2 shadow-2xs ${
+                      onPointerDown={() => startBubbleHold(msg)}
+                      onPointerUp={cancelBubbleHold}
+                      onPointerLeave={cancelBubbleHold}
+                      onPointerMove={cancelBubbleHold}
+                      onContextMenu={(e) => {
+                        e.preventDefault();
+                        setActionMenuMsg(msg);
+                      }}
+                      className={`max-w-[85%] sm:max-w-[70%] rounded-2xl px-3.5 py-2 shadow-2xs select-none ${
                         isMine
                           ? 'bg-[#5A29D6] text-white rounded-br-xs'
                           : isTeacherMsg
@@ -368,7 +480,7 @@ export default function ClassGroupChat({
                       }`}
                     >
                       {showSenderHeader && (
-                        <div className="flex items-center gap-1.5 mb-1">
+                        <div className="flex items-center gap-1.5 flex-wrap mb-1">
                           <span
                             className={`text-[11px] font-extrabold ${
                               isTeacherMsg ? 'text-emerald-700' : 'text-[#5A29D6]'
@@ -380,7 +492,7 @@ export default function ClassGroupChat({
                             className={`text-[9px] font-bold px-1.5 py-0.2 rounded-full ${
                               isTeacherMsg
                                 ? 'bg-emerald-100 text-emerald-700'
-                                : 'bg-purple-100 text-[#5A29D6]'
+                                : 'bg-violet-100 text-[#5A29D6]'
                             }`}
                           >
                             {isTeacherMsg ? 'Guru' : 'Santri'}
@@ -388,20 +500,53 @@ export default function ClassGroupChat({
                         </div>
                       )}
 
+                      {/* Quoted Reply Preview */}
+                      {msg.replyTo && (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            scrollToMessage(msg.replyTo!.id);
+                          }}
+                          className={`w-full text-left mb-1.5 px-2.5 py-1.5 rounded-xl border-l-3 text-[11px] cursor-pointer ${
+                            isMine
+                              ? 'bg-white/15 border-purple-200 text-purple-100'
+                              : 'bg-slate-100 border-[#5A29D6] text-slate-600'
+                          }`}
+                        >
+                          <p className="font-extrabold text-[10px] truncate">{msg.replyTo.senderName}</p>
+                          <p className="truncate opacity-90">{msg.replyTo.text}</p>
+                        </button>
+                      )}
+
                       {msg.imageDataUrl && (
                         <img
                           src={msg.imageDataUrl}
                           alt="Lampiran"
-                          onClick={() => setLightboxImage(msg.imageDataUrl!)}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setLightboxImage(msg.imageDataUrl!);
+                          }}
                           className="rounded-xl max-h-60 object-cover mb-1.5 cursor-pointer"
                         />
                       )}
+
                       {msg.text && (
                         <p className="text-xs sm:text-sm whitespace-pre-wrap break-words leading-relaxed">
                           {msg.text}
                         </p>
                       )}
+
                       <div className="flex items-center justify-end gap-1.5 mt-1">
+                        {msg.editedAt && (
+                          <span
+                            className={`text-[9px] italic ${
+                              isMine ? 'text-purple-200' : 'text-slate-400'
+                            }`}
+                          >
+                            diedit
+                          </span>
+                        )}
                         <span
                           className={`text-[10px] font-semibold ${
                             isMine ? 'text-purple-200' : 'text-slate-400'
@@ -409,18 +554,6 @@ export default function ClassGroupChat({
                         >
                           {formatShortTime(msg.createdAt)}
                         </span>
-                        {(isMine || currentRole === 'teacher' || currentRole === 'admin') && (
-                          <button
-                            type="button"
-                            onClick={() => handleDeleteMessage(msg)}
-                            className={`opacity-70 hover:opacity-100 cursor-pointer ${
-                              isMine ? 'text-purple-200 hover:text-white' : 'text-slate-400 hover:text-rose-600'
-                            }`}
-                            title="Hapus pesan"
-                          >
-                            <Trash2 className="w-3 h-3" />
-                          </button>
-                        )}
                       </div>
                     </div>
                   </div>
@@ -430,6 +563,31 @@ export default function ClassGroupChat({
           )}
         </div>
       </div>
+
+      {/* Reply / Edit Active Banner */}
+      {(replyingTo || editingMsg) && (
+        <div className="px-3 py-2 bg-purple-50 border-t border-purple-200 flex items-center justify-between gap-2 z-10">
+          <div className="min-w-0 flex-1 border-l-3 border-[#5A29D6] pl-2.5">
+            <p className="text-[10px] font-extrabold text-[#5A29D6]">
+              {editingMsg ? 'Mengedit Pesan' : `Membalas ${replyingTo?.senderName}`}
+            </p>
+            <p className="text-xs text-slate-600 truncate">
+              {editingMsg ? editingMsg.text : replyingTo?.text || '📷 Gambar'}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              setReplyingTo(null);
+              setEditingMsg(null);
+              if (editingMsg) setMessageInput('');
+            }}
+            className="p-1.5 rounded-full hover:bg-purple-100 text-slate-500 cursor-pointer"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
 
       {/* Pending Image Preview */}
       {pendingImage && (
@@ -458,20 +616,25 @@ export default function ClassGroupChat({
           onChange={handlePickImage}
           className="hidden"
         />
-        <button
-          type="button"
-          onClick={() => fileInputRef.current?.click()}
-          className="w-9 h-9 rounded-full bg-slate-100 hover:bg-purple-50 text-slate-600 hover:text-[#5A29D6] flex items-center justify-center shrink-0 cursor-pointer transition-colors"
-          title="Kirim Gambar"
-        >
-          <ImagePlus className="w-4 h-4" />
-        </button>
+        {!editingMsg && (
+          <button
+            type="button"
+            onClick={() => fileInputRef.current?.click()}
+            className="w-9 h-9 rounded-full bg-slate-100 hover:bg-purple-50 text-slate-600 hover:text-[#5A29D6] flex items-center justify-center shrink-0 cursor-pointer transition-colors"
+            title="Kirim Gambar"
+          >
+            <ImagePlus className="w-4 h-4" />
+          </button>
+        )}
 
         <input
+          ref={inputRef}
           type="text"
           value={messageInput}
           onChange={(e) => setMessageInput(e.target.value)}
-          placeholder={`Tulis pesan ke Grup ${className}...`}
+          placeholder={
+            editingMsg ? 'Edit pesan...' : `Tulis pesan ke Grup ${className}...`
+          }
           className="flex-1 h-10 px-3.5 rounded-2xl bg-slate-100 text-xs sm:text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-[#5A29D6]/30"
         />
 
@@ -485,18 +648,116 @@ export default function ClassGroupChat({
         </button>
       </form>
 
-      {lightboxImage && (
-        <div
-          onClick={() => setLightboxImage(null)}
-          className="fixed inset-0 z-[999] bg-black/85 flex items-center justify-center p-4"
-        >
-          <img
-            src={lightboxImage}
-            alt="Lampiran"
-            className="max-w-full max-h-full rounded-2xl object-contain"
-          />
-        </div>
-      )}
+      {/* Hold-Action Menu & Lightbox inside ModalPortal */}
+      <ModalPortal>
+        {actionMenuMsg && (
+          <div
+            onClick={() => setActionMenuMsg(null)}
+            className="fixed inset-0 z-[999] bg-black/50 backdrop-blur-xs flex items-end sm:items-center justify-center p-4"
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-xs bg-white rounded-3xl p-4 shadow-2xl border border-purple-100 space-y-2 ios-modal-content"
+            >
+              <div className="px-2 pb-2 border-b border-slate-100">
+                <p className="text-xs font-extrabold text-slate-800 truncate">
+                  {actionMenuMsg.senderName}
+                </p>
+                <p className="text-[11px] text-slate-500 truncate">
+                  {actionMenuMsg.text || '📷 Gambar'}
+                </p>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setReplyingTo(actionMenuMsg);
+                  setEditingMsg(null);
+                  setActionMenuMsg(null);
+                  setTimeout(() => inputRef.current?.focus(), 60);
+                }}
+                className="w-full px-3.5 py-2.5 rounded-xl hover:bg-purple-50 text-slate-800 text-xs font-bold flex items-center gap-2.5 cursor-pointer"
+              >
+                <Reply className="w-4 h-4 text-[#5A29D6]" /> Balas Pesan
+              </button>
+
+              {actionMenuMsg.text && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    navigator.clipboard?.writeText(actionMenuMsg.text).catch(() => {});
+                    setActionMenuMsg(null);
+                  }}
+                  className="w-full px-3.5 py-2.5 rounded-xl hover:bg-slate-100 text-slate-800 text-xs font-bold flex items-center gap-2.5 cursor-pointer"
+                >
+                  <Copy className="w-4 h-4 text-slate-500" /> Salin Teks
+                </button>
+              )}
+
+              {canEditClassMsg(actionMenuMsg, currentId) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditingMsg(actionMenuMsg);
+                    setReplyingTo(null);
+                    setMessageInput(actionMenuMsg.text);
+                    setActionMenuMsg(null);
+                    setTimeout(() => inputRef.current?.focus(), 60);
+                  }}
+                  className="w-full px-3.5 py-2.5 rounded-xl hover:bg-amber-50 text-amber-800 text-xs font-bold flex items-center gap-2.5 cursor-pointer"
+                >
+                  <Pencil className="w-4 h-4 text-amber-600" /> Edit Pesan (maks. 5 menit)
+                </button>
+              )}
+
+              {(actionMenuMsg.senderId === currentId ||
+                currentRole === 'teacher' ||
+                currentRole === 'admin') && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const target = actionMenuMsg;
+                    setActionMenuMsg(null);
+                    void handleDeleteMessage(target);
+                  }}
+                  className="w-full px-3.5 py-2.5 rounded-xl hover:bg-rose-50 text-rose-600 text-xs font-bold flex items-center gap-2.5 cursor-pointer"
+                >
+                  <Trash2 className="w-4 h-4 text-rose-500" /> Hapus Pesan
+                </button>
+              )}
+
+              <button
+                type="button"
+                onClick={() => setActionMenuMsg(null)}
+                className="w-full px-3.5 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200/70 text-slate-600 text-xs font-bold text-center cursor-pointer mt-1"
+              >
+                Batal
+              </button>
+            </div>
+          </div>
+        )}
+
+        {lightboxImage && (
+          <div
+            onClick={() => setLightboxImage(null)}
+            className="fixed inset-0 z-[999] bg-black/85 flex items-center justify-center p-4"
+          >
+            <button
+              type="button"
+              onClick={() => setLightboxImage(null)}
+              className="absolute top-4 right-4 p-2 rounded-full bg-white/15 text-white hover:bg-white/25 cursor-pointer"
+            >
+              <X className="w-6 h-6" />
+            </button>
+            <img
+              src={lightboxImage}
+              alt="Lampiran"
+              onClick={(e) => e.stopPropagation()}
+              className="max-w-full max-h-[88vh] rounded-xl object-contain"
+            />
+          </div>
+        )}
+      </ModalPortal>
     </div>
   );
 }

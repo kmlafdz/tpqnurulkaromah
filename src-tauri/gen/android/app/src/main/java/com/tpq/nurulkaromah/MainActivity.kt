@@ -63,6 +63,7 @@ class MainActivity : TauriActivity() {
     }
 
     TpqFcmBridge.init(applicationContext)
+    TpqFcmBridge.setCurrentActivity(this)
     ensureNotificationChannel()
     requestAppPermissionsIfNeeded()
     syncFcmTokenToBridge()
@@ -79,6 +80,7 @@ class MainActivity : TauriActivity() {
 
   override fun onResume() {
     super.onResume()
+    TpqFcmBridge.setCurrentActivity(this)
     TpqFcmBridge.flushPendingRepliesToRust(applicationContext)
     findViewById<View>(android.R.id.content)?.let { ViewCompat.requestApplyInsets(it) }
     injectSafeTopCss()

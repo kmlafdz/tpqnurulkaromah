@@ -36,6 +36,7 @@ interface AccountSwitcherModalProps {
 function getRoleBadge(role: UserData['role']) {
   if (role === 'admin') return { label: 'Admin', cls: 'bg-amber-100 text-amber-800' };
   if (role === 'teacher') return { label: 'Guru', cls: 'bg-sky-100 text-sky-800' };
+  if (role === 'student') return { label: 'Akun Santri', cls: 'bg-emerald-100 text-emerald-800' };
   return { label: 'Wali Santri', cls: 'bg-violet-100 text-violet-800' };
 }
 

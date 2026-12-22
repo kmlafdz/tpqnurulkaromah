@@ -23,6 +23,7 @@ import {
 import { findRunningExamPeriod, type ExamPeriod } from '@/lib/examTypes';
 import { useAuthStore } from '@/store/authStore';
 import { db } from '@/lib/firebase';
+import { ensureAttendancePermissions } from '@/lib/nativePermissions';
 import { doc, getDoc, getDocs, setDoc, collection, query, where, onSnapshot, updateDoc, serverTimestamp } from 'firebase/firestore';
 import DailyStatsChart from '@/components/DailyStatsChart';
 import { useAlertConfirm } from '@/components/AlertConfirm';
@@ -294,14 +295,15 @@ export default function GuruDashboard() {
     return R * c; // in meters
   };
 
-  const getCoordinates = (): Promise<GeolocationPosition> => {
+  const getCoordinates = async (): Promise<GeolocationPosition> => {
+    await ensureAttendancePermissions({ location: true });
     return new Promise((resolve, reject) => {
       if (!navigator.geolocation) {
         reject(new Error('Geolocation tidak didukung oleh browser ini.'));
       } else {
         navigator.geolocation.getCurrentPosition(resolve, reject, {
           enableHighAccuracy: true,
-          timeout: 8000,
+          timeout: 12000,
           maximumAge: 0
         });
       }

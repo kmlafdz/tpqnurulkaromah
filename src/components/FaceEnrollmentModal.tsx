@@ -9,6 +9,7 @@ import { Button } from '@/components/ui/button';
 import { db } from '@/lib/firebase';
 import { doc, getDoc, setDoc, deleteDoc, serverTimestamp } from 'firebase/firestore';
 import { useAlertConfirm } from '@/components/AlertConfirm';
+import { ensureAttendancePermissions } from '@/lib/nativePermissions';
 import {
   loadFaceRecognitionModels,
   detectSingleFaceForEnrollment,
@@ -196,6 +197,7 @@ export default function FaceEnrollmentModal({
         ? { deviceId: { exact: activeDevId }, width: { ideal: 640 }, height: { ideal: 480 } }
         : { facingMode: activeFacing, width: { ideal: 640 }, height: { ideal: 480 } };
 
+      await ensureAttendancePermissions({ camera: true });
       const stream = await navigator.mediaDevices.getUserMedia({
         video: videoConstraints,
         audio: false

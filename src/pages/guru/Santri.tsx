@@ -13,7 +13,7 @@ import { useAlertConfirm } from '@/components/AlertConfirm';
 import { uploadFileToCloudinary } from '@/lib/cloudinaryUpload';
 import { generateStudentUsername } from '@/lib/authHelper';
 import { db } from '@/lib/firebase';
-import { collection, query, where, onSnapshot, doc, setDoc, deleteDoc, updateDoc, runTransaction, addDoc } from 'firebase/firestore';
+import { collection, query, where, onSnapshot, doc, setDoc, deleteDoc, updateDoc, runTransaction, addDoc, getDocs } from 'firebase/firestore';
 
 interface Student {
   id: string; // Document ID (NIS)
@@ -277,10 +277,29 @@ export default function SantriGuru() {
     }
   };
 
-  // Edit modal state
+  // Edit modal state (includes class migration for Guru)
+  const [availableClasses, setAvailableClasses] = useState<string[]>([
+    'KELAS A',
+    'KELAS B',
+    'KELAS C',
+    'KELAS D',
+    'KELAS E',
+  ]);
   const [editingStudent, setEditingStudent] = useState<Student | null>(null);
-  const [editForm, setEditForm] = useState({ name: '', parentName: '', birthDate: '', gender: '' });
+  const [editForm, setEditForm] = useState({ name: '', parentName: '', birthDate: '', gender: '', className: '' });
   const [editLoading, setEditLoading] = useState(false);
+
+  useEffect(() => {
+    getDocs(collection(db, 'classes'))
+      .then((snap) => {
+        const names = snap.docs
+          .map((d) => String(d.data()?.name || d.id || '').trim().toUpperCase())
+          .filter(Boolean)
+          .sort();
+        if (names.length > 0) setAvailableClasses(names);
+      })
+      .catch(() => {});
+  }, []);
 
   const openEdit = (student: Student) => {
     setEditingStudent(student);
@@ -288,7 +307,8 @@ export default function SantriGuru() {
       name: student.name,
       parentName: student.parentName,
       birthDate: student.birthDate || '',
-      gender: student.gender || ''
+      gender: student.gender || '',
+      className: (student.className || teacherClass || '').toUpperCase(),
     });
     // Reset photo state for edit
     setSelectedPhotoFile(null);
@@ -297,6 +317,19 @@ export default function SantriGuru() {
 
   const handleEditSave = async () => {
     if (!editingStudent || !editForm.name || !editForm.parentName) return;
+    const oldClass = (editingStudent.className || teacherClass || '').toUpperCase();
+    const nextClass = (editForm.className || oldClass).toUpperCase();
+    const isClassChanged = Boolean(nextClass && nextClass !== oldClass);
+
+    if (isClassChanged) {
+      const ok = await showConfirm(
+        'Konfirmasi Migrasi Kelas',
+        `Pindahkan santri "${editForm.name.toUpperCase()}" dari ${getFriendlyClassName(oldClass)} ke ${getFriendlyClassName(nextClass)}?`,
+        { confirmText: 'Ya, Pindahkan' }
+      );
+      if (!ok) return;
+    }
+
     setEditLoading(true);
     try {
       let photoUrl = editingStudent.photoUrl || '';
@@ -312,21 +345,37 @@ export default function SantriGuru() {
         name: editForm.name.toUpperCase(),
         parentName: editForm.parentName.toUpperCase(),
         birthDate: editForm.birthDate,
-        gender: editForm.gender
+        gender: editForm.gender,
+        className: nextClass,
       };
       if (photoUrl) updatePayload.photoUrl = photoUrl;
       await updateDoc(doc(db, 'students', editingStudent.id), updatePayload);
 
+      // Keep face_profiles className synced when student migrates class
+      if (isClassChanged) {
+        await updateDoc(doc(db, 'face_profiles', editingStudent.id), {
+          className: nextClass,
+        }).catch(() => {});
+      }
+
       const actor = userData ? `${userData.username} (Guru)` : 'Guru';
       await addDoc(collection(db, 'audit_logs'), {
-        action: 'EDIT_STUDENT',
+        action: isClassChanged ? 'TRANSFER_STUDENT_CLASS' : 'EDIT_STUDENT',
         user: actor,
-        details: `Mengubah data santri ${editingStudent.name} (NIS: ${editingStudent.id}) menjadi ${editForm.name.toUpperCase()}`,
+        details: isClassChanged
+          ? `Memindahkan santri ${editingStudent.name} (NIS: ${editingStudent.id}) dari ${getFriendlyClassName(oldClass)} ke ${getFriendlyClassName(nextClass)}`
+          : `Mengubah data santri ${editingStudent.name} (NIS: ${editingStudent.id}) menjadi ${editForm.name.toUpperCase()}`,
         timestamp: new Date().toISOString()
       });
 
       setEditingStudent(null);
-      await showAlert('Sukses', 'Data santri berhasil diperbarui.', 'success');
+      await showAlert(
+        'Sukses',
+        isClassChanged
+          ? `Santri berhasil dimigrasi ke ${getFriendlyClassName(nextClass)}.`
+          : 'Data santri berhasil diperbarui.',
+        'success'
+      );
     } catch (err) {
       await showAlert('Kesalahan', 'Gagal menyimpan perubahan data santri.', 'error');
       console.error(err);
@@ -874,12 +923,18 @@ export default function SantriGuru() {
                 </select>
               </div>
               <div className="space-y-2">
-                <Label>Kelas</Label>
-                <Input
-                  value={getFriendlyClassName(teacherClass || '')}
-                  disabled
-                  className="rounded-xl border-gray-200 bg-slate-100 text-slate-500"
-                />
+                <Label>Kelas (Migrasi / Pindah Kelas)</Label>
+                <select
+                  className="flex h-10 w-full rounded-xl border border-input bg-white px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  value={editForm.className}
+                  onChange={e => setEditForm({ ...editForm, className: e.target.value })}
+                >
+                  {availableClasses.map((cls) => (
+                    <option key={cls} value={cls}>
+                      {getFriendlyClassName(cls)}
+                    </option>
+                  ))}
+                </select>
               </div>
               <div className="flex gap-3 pt-2">
                 <Button variant="outline" className="flex-1 rounded-xl cursor-pointer" onClick={() => setEditingStudent(null)}>Batal</Button>

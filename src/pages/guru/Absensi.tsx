@@ -21,6 +21,7 @@ import {
 } from 'firebase/firestore';
 import { useAuthStore } from '@/store/authStore';
 import { useAlertConfirm } from '@/components/AlertConfirm';
+import { ensureAttendancePermissions } from '@/lib/nativePermissions';
 
 interface Student {
   id: string;
@@ -315,6 +316,7 @@ export default function AbsensiGuru() {
   const requestCamera = async () => {
     setCamPermission('requesting');
     try {
+      await ensureAttendancePermissions({ camera: true });
       const mediaDevices = navigator.mediaDevices || (navigator as any).webkitMediaDevices || (navigator as any).mozMediaDevices;
       if (!mediaDevices || !mediaDevices.getUserMedia) {
         // Try legacy getUserMedia if modern API is unavailable

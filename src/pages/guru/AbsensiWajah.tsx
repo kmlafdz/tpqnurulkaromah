@@ -20,6 +20,7 @@ import {
 } from 'firebase/firestore';
 import { useAuthStore } from '@/store/authStore';
 import { useAlertConfirm } from '@/components/AlertConfirm';
+import { ensureAttendancePermissions } from '@/lib/nativePermissions';
 import {
   loadFaceRecognitionModels,
   detectAndRecognizeFaces,
@@ -303,6 +304,7 @@ export default function AbsensiWajahGuru() {
         streamRef.current.getTracks().forEach(t => t.stop());
       }
 
+      await ensureAttendancePermissions({ camera: true });
       const stream = await navigator.mediaDevices.getUserMedia({
         video: {
           width: { ideal: 1280 },

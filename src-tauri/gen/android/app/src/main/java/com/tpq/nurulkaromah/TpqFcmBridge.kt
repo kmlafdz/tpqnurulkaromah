@@ -1,11 +1,14 @@
 package com.tpq.nurulkaromah
 
+import android.Manifest
+import android.app.Activity
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
@@ -15,10 +18,13 @@ import android.provider.MediaStore
 import android.provider.Settings
 import android.util.Base64
 import android.widget.Toast
+import androidx.core.app.ActivityCompat
 import androidx.core.app.NotificationCompat
 import androidx.core.app.Person
 import androidx.core.app.RemoteInput
+import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
+import java.lang.ref.WeakReference
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -53,6 +59,40 @@ object TpqFcmBridge {
 
     @Volatile
     private var appContext: Context? = null
+
+    @Volatile
+    private var currentActivityRef: WeakReference<Activity>? = null
+
+    fun setCurrentActivity(activity: Activity?) {
+        currentActivityRef = if (activity != null) WeakReference(activity) else null
+    }
+
+    @JvmStatic
+    fun requestAttendancePermissions(needCamera: Boolean, needLocation: Boolean): Boolean {
+        val ctx = appContext ?: return false
+        val missing = mutableListOf<String>()
+        if (needCamera && ContextCompat.checkSelfPermission(ctx, Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
+            missing.add(Manifest.permission.CAMERA)
+        }
+        if (needLocation) {
+            if (ContextCompat.checkSelfPermission(ctx, Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
+                missing.add(Manifest.permission.ACCESS_FINE_LOCATION)
+            }
+            if (ContextCompat.checkSelfPermission(ctx, Manifest.permission.ACCESS_COARSE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
+                missing.add(Manifest.permission.ACCESS_COARSE_LOCATION)
+            }
+        }
+        if (missing.isEmpty()) return true
+
+        val act = currentActivityRef?.get() ?: return false
+        Handler(Looper.getMainLooper()).post {
+            try {
+                ActivityCompat.requestPermissions(act, missing.toTypedArray(), 1002)
+            } catch (_: Throwable) {
+            }
+        }
+        return false
+    }
 
     @JvmStatic
     external fun nativeInitBridge()

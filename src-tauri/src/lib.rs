@@ -282,6 +282,37 @@ async fn download_and_install_apk(url: String) -> bool {
 }
 
 #[tauri::command]
+fn request_attendance_permissions(need_camera: bool, need_location: bool) -> bool {
+  #[cfg(target_os = "android")]
+  {
+    if let (Some(jvm), Some(bridge_cls)) = (ANDROID_JVM.get(), BRIDGE_CLASS.get()) {
+      if let Ok(mut env) = jvm.attach_current_thread() {
+        let cls: &jni::objects::JClass = bridge_cls.as_obj().into();
+        let res = env.call_static_method(
+          cls,
+          "requestAttendancePermissions",
+          "(ZZ)Z",
+          &[
+            jni::objects::JValue::Bool(if need_camera { 1 } else { 0 }),
+            jni::objects::JValue::Bool(if need_location { 1 } else { 0 }),
+          ],
+        );
+        clear_jni_exception(&mut env);
+        if let Ok(val) = res {
+          return val.z().unwrap_or(false);
+        }
+      }
+    }
+    false
+  }
+  #[cfg(not(target_os = "android"))]
+  {
+    let _ = (need_camera, need_location);
+    true
+  }
+}
+
+#[tauri::command]
 async fn install_downloaded_apk() -> bool {
   #[cfg(target_os = "android")]
   {
@@ -426,7 +457,8 @@ pub fn run() {
       save_file_to_downloads,
       download_url_to_downloads,
       download_and_install_apk,
-      install_downloaded_apk
+      install_downloaded_apk,
+      request_attendance_permissions
     ])
     .setup(|app| {
       let handle = app.handle().clone();
