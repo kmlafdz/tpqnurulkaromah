@@ -348,7 +348,7 @@ export default function GuruLayout() {
   const subpageTitle = GURU_SUBPAGE_TITLES[location.pathname] || 'Menu Guru';
 
   return (
-    <div className="h-dvh bg-gray-50 flex flex-col md:flex-row overflow-hidden relative">
+    <div className="fixed inset-0 md:static md:h-dvh w-full bg-gray-50 flex flex-col md:flex-row overflow-hidden">
       {/* Desktop Persistent Sidebar (hidden on mobile) */}
       <aside className="hidden md:flex w-64 bg-gradient-to-b from-[#2E0B85] to-[#1A0652] text-white z-40 flex-col justify-between border-r border-[#2E0B85]/20 h-screen shrink-0">
         {/* Logo & Header */}
@@ -435,7 +435,7 @@ export default function GuruLayout() {
           onTouchStart={handleTouchStart}
           onTouchMove={handleTouchMove}
           onTouchEnd={handleTouchEnd}
-          className="flex-none w-full overflow-hidden h-[calc(100dvh-66px)] relative"
+          className="flex-1 min-h-0 w-full overflow-hidden relative"
         >
           {/* Unified 5-tab swipe track keeps all 5 primary Guru tabs mounted simultaneously */}
           <motion.div
@@ -448,7 +448,7 @@ export default function GuruLayout() {
             <div className="w-1/5 shrink-0 h-full overflow-y-auto overflow-x-hidden no-scrollbar p-4 pt-[calc(var(--safe-top,env(safe-area-inset-top,0px))+16px)] pb-8">
               <Absensi />
             </div>
-            <div className="w-1/5 shrink-0 h-full overflow-hidden">
+            <div className="w-1/5 shrink-0 h-full overflow-hidden flex flex-col">
               <PesanPage />
             </div>
             <div className="w-1/5 shrink-0 h-full overflow-y-auto overflow-x-hidden no-scrollbar p-4 pt-[calc(var(--safe-top,env(safe-area-inset-top,0px))+16px)] pb-8">
@@ -505,10 +505,10 @@ export default function GuruLayout() {
         </main>
       )}
 
-      {/* Mobile Bottom Navigation (persis seperti Wali Santri, tersembunyi di sub-halaman fullscreen) */}
+      {/* Mobile Bottom Navigation (flex shrink-0 so zero gap ever appears above it) */}
       {!isMobileSubpage && (
-        <nav className="md:hidden fixed bottom-0 inset-x-0 z-40 bg-white/95 backdrop-blur-md border-t border-gray-100 shadow-2xl">
-          <div className="flex items-stretch justify-around">
+        <nav className="md:hidden shrink-0 w-full z-40 h-[66px] bg-white/95 backdrop-blur-md border-t border-gray-100 shadow-2xl">
+          <div className="flex items-stretch justify-around h-full">
             {mobileBottomNav.map((item) => {
               const isProfilTab = item.path === '/guru/profil';
               return (
