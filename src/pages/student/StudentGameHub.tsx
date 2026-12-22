@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
+import { AnimatePresence, motion } from 'framer-motion';
 import * as THREE from 'three';
 import { collection, doc, getDoc, onSnapshot, query, where } from 'firebase/firestore';
 import { db } from '@/lib/firebase';
@@ -368,51 +370,76 @@ export default function StudentGameHub() {
           })}
         </div>
 
-        {/* TAB 1: SIMPLIFIED GAME SELECTION */}
+        {/* TAB 1: SIMPLIFIED GAME SELECTION WITH PREVIEW IMAGES */}
         {activeTab === 'games' && (
-          <div className="space-y-3.5">
-            {/* Simple Featured Game Card: Name, Short Desc, Start Button */}
-            <div className="bg-white rounded-3xl p-5 shadow-md border border-purple-100 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-              <div className="space-y-1.5 min-w-0">
-                <h2 className="text-lg sm:text-xl font-black text-slate-900">
-                  Lari Pintar Islami 3D
-                </h2>
-                <p className="text-xs sm:text-sm text-slate-500 leading-relaxed">
-                  Lari di lingkungan perumahan 3D, geser kiri/kanan untuk memilih jawaban PAI
-                  SD–SMP yang benar, dan kumpulkan booster untuk cetak rekor tertinggi!
-                </p>
+          <div className="space-y-4">
+            {/* Simple Featured Game Card: Preview Image, Name, Short Desc, Start Button */}
+            <div className="bg-white rounded-3xl overflow-hidden shadow-md border border-purple-100">
+              <div className="relative aspect-[16/9] sm:aspect-[21/9] w-full bg-indigo-950 overflow-hidden">
+                <img
+                  src="/images/games/lari-pintar-islami.jpg"
+                  alt="Preview Lari Pintar Islami 3D"
+                  className="w-full h-full object-cover"
+                />
+                <div className="absolute inset-0 bg-gradient-to-t from-slate-950/65 via-transparent to-transparent" />
+                <span className="absolute top-3 left-3 text-[10px] font-black uppercase tracking-wider px-2.5 py-1 rounded-full bg-emerald-500 text-white shadow">
+                  Tersedia
+                </span>
               </div>
-              <button
-                type="button"
-                onClick={() => setShowDifficultyModal(true)}
-                className="sm:w-auto w-full px-6 py-3.5 rounded-2xl bg-gradient-to-r from-[#5A29D6] to-[#7C3AED] hover:opacity-95 text-white font-black text-sm shadow-lg shadow-purple-500/25 active:scale-[0.98] transition-all flex items-center justify-center gap-2 shrink-0 cursor-pointer"
-              >
-                <Play className="w-4 h-4" />
-                Mulai
-              </button>
+              <div className="p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                <div className="space-y-1 min-w-0">
+                  <h2 className="text-lg sm:text-xl font-black text-slate-900">
+                    Lari Pintar Islami 3D
+                  </h2>
+                  <p className="text-xs sm:text-sm text-slate-500 leading-relaxed">
+                    Lari di lingkungan perumahan 3D, geser kiri/kanan untuk memilih jawaban PAI
+                    SD–SMP yang benar, dan kumpulkan booster!
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowDifficultyModal(true)}
+                  className="sm:w-auto w-full px-6 py-3.5 rounded-2xl bg-gradient-to-r from-[#5A29D6] to-[#7C3AED] hover:opacity-95 text-white font-black text-sm shadow-lg shadow-purple-500/25 active:scale-[0.98] transition-all flex items-center justify-center gap-2 shrink-0 cursor-pointer"
+                >
+                  <Play className="w-4 h-4" />
+                  Mulai
+                </button>
+              </div>
             </div>
 
-            {/* Future Game Slots */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            {/* Future Game Slots with Preview Images */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
               {[
                 {
                   title: 'Tebak Tajwid Cepat',
                   desc: 'Latih hukum Nun Mati, Mim Mati, dan Mad dalam tantangan waktu.',
+                  image: '/images/games/tebak-tajwid-cepat.jpg',
                 },
                 {
                   title: 'Susun Ayat Juz Amma',
                   desc: 'Urutkan potongan ayat surat pendek untuk melatih hafalan.',
+                  image: '/images/games/susun-ayat-juz-amma.jpg',
                 },
               ].map((g) => (
                 <div
                   key={g.title}
-                  className="bg-white/80 rounded-2xl p-4 border border-dashed border-slate-200 space-y-1 opacity-75"
+                  className="bg-white rounded-3xl overflow-hidden border border-slate-200/80 shadow-xs opacity-90"
                 >
-                  <span className="text-[9px] font-black uppercase tracking-wider px-2 py-0.5 rounded-full bg-slate-100 text-slate-500">
-                    Segera Hadir
-                  </span>
-                  <h3 className="text-sm font-black text-slate-800">{g.title}</h3>
-                  <p className="text-xs text-slate-500 leading-snug">{g.desc}</p>
+                  <div className="relative aspect-[16/9] w-full bg-slate-900 overflow-hidden">
+                    <img
+                      src={g.image}
+                      alt={`Preview ${g.title}`}
+                      className="w-full h-full object-cover grayscale-[25%]"
+                    />
+                    <div className="absolute inset-0 bg-slate-950/30" />
+                    <span className="absolute top-2.5 left-2.5 text-[9px] font-black uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-slate-900/80 text-white backdrop-blur-xs">
+                      Segera Hadir
+                    </span>
+                  </div>
+                  <div className="p-4 space-y-1">
+                    <h3 className="text-sm font-black text-slate-800">{g.title}</h3>
+                    <p className="text-xs text-slate-500 leading-snug">{g.desc}</p>
+                  </div>
                 </div>
               ))}
             </div>
@@ -723,67 +750,85 @@ export default function StudentGameHub() {
         )}
       </div>
 
-      {/* Modal Pilihan Tingkat Kesulitan (muncul setelah klik tombol Mulai) */}
-      {showDifficultyModal && (
-        <div
-          className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4"
-          onClick={() => setShowDifficultyModal(false)}
-        >
-          <div
-            className="bg-white rounded-3xl p-5 w-full max-w-sm shadow-2xl space-y-4"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-center justify-between">
-              <div>
-                <h3 className="text-lg font-black text-slate-900">Pilih Tingkat Kesulitan</h3>
-                <p className="text-xs text-slate-500">
-                  Skor terbaik tiap mode dijumlahkan ke Total High Skor!
-                </p>
-              </div>
-              <button
-                type="button"
+      {/* Modal Pilihan Tingkat Kesulitan (Portal ke document.body agar tidak ter-clip ViewPager) */}
+      {typeof document !== 'undefined' &&
+        createPortal(
+          <AnimatePresence>
+            {showDifficultyModal && (
+              <motion.div
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                transition={{ duration: 0.18 }}
+                className="fixed inset-0 z-[120] bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4"
                 onClick={() => setShowDifficultyModal(false)}
-                className="w-8 h-8 rounded-xl bg-slate-100 text-slate-500 flex items-center justify-center cursor-pointer"
               >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <div className="space-y-2.5">
-              {(['mudah', 'sedang', 'sulit'] as GameDifficulty[]).map((d) => {
-                const meta = DIFFICULTY_META[d];
-                const best = myDifficultyBests[d];
-                return (
-                  <button
-                    key={d}
-                    type="button"
-                    onClick={() => startGameWithDifficulty(d)}
-                    className="w-full p-3.5 rounded-2xl border-2 border-slate-100 hover:border-[#5A29D6] hover:bg-purple-50/50 transition text-left flex items-center justify-between gap-3 cursor-pointer active:scale-[0.98]"
-                  >
+                <motion.div
+                  initial={{ opacity: 0, scale: 0.92, y: 16 }}
+                  animate={{ opacity: 1, scale: 1, y: 0 }}
+                  exit={{ opacity: 0, scale: 0.94, y: 10 }}
+                  transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+                  className="bg-white rounded-3xl p-5 w-full max-w-sm shadow-2xl space-y-4"
+                  onClick={(e) => e.stopPropagation()}
+                >
+                  <div className="flex items-center justify-between">
                     <div>
-                      <div className="flex items-center gap-2">
-                        <span className="text-sm font-black text-slate-900">{meta.label}</span>
-                        <span
-                          className={`text-[10px] font-black px-2 py-0.5 rounded-full border ${meta.badgeClass}`}
-                        >
-                          {meta.multiplier}× Poin
-                        </span>
-                      </div>
-                      <p className="text-xs text-slate-500 mt-0.5">{meta.grade}</p>
-                    </div>
-                    <div className="text-right shrink-0">
-                      <p className="text-[10px] font-bold text-slate-400">High Skor</p>
-                      <p className="text-sm font-black text-[#5A29D6] tabular-nums">
-                        {best.toLocaleString('id-ID')}
+                      <h3 className="text-lg font-black text-slate-900">
+                        Pilih Tingkat Kesulitan
+                      </h3>
+                      <p className="text-xs text-slate-500">
+                        Skor terbaik tiap mode dijumlahkan ke Total High Skor!
                       </p>
                     </div>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-        </div>
-      )}
+                    <button
+                      type="button"
+                      onClick={() => setShowDifficultyModal(false)}
+                      className="w-8 h-8 rounded-xl bg-slate-100 text-slate-500 flex items-center justify-center cursor-pointer"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
+
+                  <div className="space-y-2.5">
+                    {(['mudah', 'sedang', 'sulit'] as GameDifficulty[]).map((d) => {
+                      const meta = DIFFICULTY_META[d];
+                      const best = myDifficultyBests[d];
+                      return (
+                        <button
+                          key={d}
+                          type="button"
+                          onClick={() => startGameWithDifficulty(d)}
+                          className="w-full p-3.5 rounded-2xl border-2 border-slate-100 hover:border-[#5A29D6] hover:bg-purple-50/50 transition text-left flex items-center justify-between gap-3 cursor-pointer active:scale-[0.98]"
+                        >
+                          <div>
+                            <div className="flex items-center gap-2">
+                              <span className="text-sm font-black text-slate-900">
+                                {meta.label}
+                              </span>
+                              <span
+                                className={`text-[10px] font-black px-2 py-0.5 rounded-full border ${meta.badgeClass}`}
+                              >
+                                {meta.multiplier}× Poin
+                              </span>
+                            </div>
+                            <p className="text-xs text-slate-500 mt-0.5">{meta.grade}</p>
+                          </div>
+                          <div className="text-right shrink-0">
+                            <p className="text-[10px] font-bold text-slate-400">High Skor</p>
+                            <p className="text-sm font-black text-[#5A29D6] tabular-nums">
+                              {best.toLocaleString('id-ID')}
+                            </p>
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </motion.div>
+              </motion.div>
+            )}
+          </AnimatePresence>,
+          document.body
+        )}
     </div>
   );
 }

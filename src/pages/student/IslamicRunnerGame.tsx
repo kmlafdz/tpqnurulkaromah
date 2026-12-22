@@ -1197,7 +1197,7 @@ export default function IslamicRunnerGame() {
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-[#0F172A] overflow-hidden select-none touch-none"
+      className="relative w-full h-full bg-[#0F172A] overflow-hidden select-none touch-none"
       onTouchStart={handleTouchStart}
       onTouchMove={handleTouchMove}
       onTouchEnd={handleTouchEnd}
@@ -1207,11 +1207,11 @@ export default function IslamicRunnerGame() {
 
       {/* Red Damage Flash Overlay */}
       {damageFlash && (
-        <div className="pointer-events-none fixed inset-0 bg-rose-500/35 z-20 transition-opacity" />
+        <div className="pointer-events-none absolute inset-0 bg-rose-500/35 z-20 transition-opacity" />
       )}
 
       {/* TOP HUD */}
-      <div className="fixed top-0 inset-x-0 z-30 pt-notch px-3 sm:px-5 pb-2 pointer-events-none">
+      <div className="absolute top-0 inset-x-0 z-30 pt-notch px-3 sm:px-5 pb-2 pointer-events-none">
         <div className="max-w-2xl mx-auto space-y-2">
           {/* Bar 1: Controls, Lives, Score */}
           <div className="flex items-center justify-between gap-2 pointer-events-auto">
@@ -1376,7 +1376,7 @@ export default function IslamicRunnerGame() {
 
       {/* Bottom Swipe Hint (auto hides) */}
       {showSwipeHint && !hud.isGameOver && !paused && (
-        <div className="pointer-events-none fixed bottom-8 inset-x-0 z-20 flex justify-center px-4">
+        <div className="pointer-events-none absolute bottom-8 inset-x-0 z-20 flex justify-center px-4">
           <div className="bg-slate-900/75 border border-white/15 backdrop-blur-md text-white text-xs font-bold px-4 py-2 rounded-full shadow-lg animate-pulse">
             👈 Geser Kiri / Kanan untuk pindah jalur 👉
           </div>
@@ -1385,7 +1385,7 @@ export default function IslamicRunnerGame() {
 
       {/* Pause Modal */}
       {paused && !hud.isGameOver && (
-        <div className="fixed inset-0 z-40 bg-slate-950/70 backdrop-blur-xs flex items-center justify-center p-4">
+        <div className="absolute inset-0 z-40 bg-slate-950/70 backdrop-blur-xs flex items-center justify-center p-4">
           <div className="bg-white rounded-3xl p-6 w-full max-w-xs text-center shadow-2xl space-y-4">
             <h2 className="text-xl font-black text-slate-900">Game Dijeda</h2>
             <p className="text-xs text-slate-500">
@@ -1421,7 +1421,7 @@ export default function IslamicRunnerGame() {
 
       {/* Game Over Modal */}
       {hud.isGameOver && (
-        <div className="fixed inset-0 z-40 bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-4">
+        <div className="absolute inset-0 z-40 bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-4">
           <div className="bg-white rounded-3xl p-6 w-full max-w-sm text-center shadow-2xl space-y-4">
             <div className="w-14 h-14 mx-auto rounded-2xl bg-gradient-to-br from-amber-400 to-orange-500 text-white flex items-center justify-center shadow-lg">
               <Award className="w-8 h-8" />

@@ -463,23 +463,31 @@ export default function StudentLayout() {
               animate={{ x: 0 }}
               exit={{ x: '100%' }}
               transition={{ duration: 0.28, ease: [0.32, 0.72, 0, 1] }}
-              className="fixed inset-0 md:left-64 z-50 bg-gray-50 flex flex-col overflow-hidden shadow-2xl will-change-transform"
+              className={`fixed inset-0 z-50 flex flex-col overflow-hidden shadow-2xl will-change-transform ${
+                location.pathname === '/santri/game/lari-islami'
+                  ? 'bg-[#0F172A]'
+                  : 'md:left-64 bg-gray-50'
+              }`}
             >
-              <div className="flex-1 overflow-y-auto overflow-x-hidden no-scrollbar">
-                {location.pathname === '/santri/materi' ? (
-                  <StudentMateri />
-                ) : location.pathname === '/santri/game/lari-islami' ? (
+              {location.pathname === '/santri/game/lari-islami' ? (
+                <div className="relative w-full h-full overflow-hidden">
                   <IslamicRunnerGame />
-                ) : location.pathname === '/santri/hafalan' ? (
-                  <StudentHafalan />
-                ) : location.pathname === '/santri/latihan' ? (
-                  <StudentLatihan />
-                ) : location.pathname === '/santri/rapot' ? (
-                  <StudentRapot />
-                ) : (
-                  <Outlet />
-                )}
-              </div>
+                </div>
+              ) : (
+                <div className="flex-1 overflow-y-auto overflow-x-hidden no-scrollbar">
+                  {location.pathname === '/santri/materi' ? (
+                    <StudentMateri />
+                  ) : location.pathname === '/santri/hafalan' ? (
+                    <StudentHafalan />
+                  ) : location.pathname === '/santri/latihan' ? (
+                    <StudentLatihan />
+                  ) : location.pathname === '/santri/rapot' ? (
+                    <StudentRapot />
+                  ) : (
+                    <Outlet />
+                  )}
+                </div>
+              )}
             </motion.div>
           )}
         </AnimatePresence>
