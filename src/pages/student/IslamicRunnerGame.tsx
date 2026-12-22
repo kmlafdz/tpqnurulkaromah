@@ -16,6 +16,7 @@ import {
   type StudentCharacterConfig,
 } from '@/lib/game/character3D';
 import {
+  GameBgmPlayer,
   loadStudentCharacter,
   playGameSfx,
   submitGameScore,
@@ -49,16 +50,19 @@ const BOOSTER_SPECS: BoosterSpec[] = [
   { kind: 'magnet', label: 'Magnet', emoji: '🧲', color: 0xe879f9, emissive: 0xa21caf },
 ];
 
-const LANE_X = [-2.55, 0, 2.55] as const;
+// Wider 3-lane track so 3D answer boards never overlap visually
+const LANE_X = [-2.85, 0, 2.85] as const;
 const LANE_LETTERS = ['A', 'B', 'C'] as const;
 const GATE_COLORS = [0x4f46e5, 0x7c3aed, 0x0d9488] as const;
+const GATE_HEX_STR = ['#4338CA', '#6D28D9', '#0F766E'] as const;
 
 interface GateWave {
   group: THREE.Group;
+  textures: THREE.CanvasTexture[];
+  materials: THREE.Material[];
   z: number;
   question: ShuffledQuestion;
   resolved: boolean;
-  labelPositions: [THREE.Vector3, THREE.Vector3, THREE.Vector3];
 }
 
 interface PickupEntity {
@@ -75,15 +79,6 @@ interface Particle {
   life: number;
 }
 
-interface ProjectedLabel {
-  x: number;
-  y: number;
-  scale: number;
-  visible: boolean;
-  text: string;
-  letter: string;
-}
-
 interface HudState {
   score: number;
   lives: number;
@@ -94,9 +89,150 @@ interface HudState {
   doubleSec: number;
   magnetSec: number;
   hasShield: boolean;
+  activeLane: number;
+  timePhase: 'Siang' | 'Sore' | 'Malam' | 'Pagi';
   activeQuestion: ShuffledQuestion | null;
   bannerFeedback: { text: string; tone: 'good' | 'bad' | 'info' } | null;
   isGameOver: boolean;
+}
+
+/**
+ * Generates a crisp, high-contrast 3D signboard texture for each answer gate.
+ * Mounted directly on the 3D gate arch so the 3 lane answers stay completely separate.
+ */
+function createAnswerBoardTexture(
+  letter: string,
+  answerText: string,
+  bgHex: string
+): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 512;
+  canvas.height = 256;
+  const ctx = canvas.getContext('2d')!;
+
+  // Rounded dark backing + colored board
+  const r = 28;
+  ctx.clearRect(0, 0, 512, 256);
+
+  ctx.fillStyle = '#0F172A';
+  ctx.beginPath();
+  ctx.roundRect(6, 6, 500, 244, r);
+  ctx.fill();
+
+  ctx.fillStyle = bgHex;
+  ctx.beginPath();
+  ctx.roundRect(14, 14, 484, 228, r - 6);
+  ctx.fill();
+
+  // Bright crisp border
+  ctx.strokeStyle = '#FFFFFF';
+  ctx.lineWidth = 8;
+  ctx.beginPath();
+  ctx.roundRect(14, 14, 484, 228, r - 6);
+  ctx.stroke();
+
+  // Letter badge pill at top center
+  ctx.fillStyle = '#FFFFFF';
+  ctx.beginPath();
+  ctx.roundRect(206, 26, 100, 48, 16);
+  ctx.fill();
+
+  ctx.fillStyle = bgHex;
+  ctx.font = '900 34px system-ui, -apple-system, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(letter, 256, 51);
+
+  // Word-wrap answer text into max 2 clean lines
+  const words = answerText.trim().split(/\s+/);
+  const lines: string[] = [];
+  let current = '';
+  const fontSize = answerText.length > 22 ? 32 : answerText.length > 14 ? 38 : 44;
+  ctx.font = `900 ${fontSize}px system-ui, -apple-system, sans-serif`;
+
+  for (const w of words) {
+    const test = current ? `${current} ${w}` : w;
+    if (ctx.measureText(test).width > 436 && current) {
+      lines.push(current);
+      current = w;
+    } else {
+      current = test;
+    }
+  }
+  if (current) lines.push(current);
+
+  const displayLines = lines.slice(0, 2);
+  if (lines.length > 2) {
+    displayLines[1] = `${displayLines[1].slice(0, 18)}…`;
+  }
+
+  ctx.fillStyle = '#FFFFFF';
+  ctx.shadowColor = 'rgba(0,0,0,0.45)';
+  ctx.shadowBlur = 6;
+
+  if (displayLines.length === 1) {
+    ctx.fillText(displayLines[0], 256, 158);
+  } else {
+    ctx.fillText(displayLines[0], 256, 132);
+    ctx.fillText(displayLines[1], 256, 186);
+  }
+
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.anisotropy = 4;
+  return texture;
+}
+
+/**
+ * Builds a stylized 3D residential house with pitched roof, door, fence, and glowing windows.
+ */
+function buildHouseProp(
+  side: -1 | 1,
+  wallHex: number,
+  roofHex: number,
+  windowMat: THREE.MeshStandardMaterial
+): THREE.Group {
+  const house = new THREE.Group();
+
+  const wallMat = new THREE.MeshStandardMaterial({ color: wallHex, roughness: 0.78 });
+  const roofMat = new THREE.MeshStandardMaterial({ color: roofHex, roughness: 0.7 });
+  const doorMat = new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.8 });
+  const fenceMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.7 });
+
+  // Main house body
+  const body = new THREE.Mesh(new THREE.BoxGeometry(4.4, 3.3, 4.8), wallMat);
+  body.position.y = 1.65;
+  body.castShadow = true;
+  body.receiveShadow = true;
+  house.add(body);
+
+  // Pyramid pitched roof
+  const roof = new THREE.Mesh(new THREE.ConeGeometry(3.65, 2.0, 4), roofMat);
+  roof.position.y = 4.25;
+  roof.rotation.y = Math.PI / 4;
+  roof.castShadow = true;
+  house.add(roof);
+
+  // Front face points toward the road (-side on X axis)
+  const faceX = -side * 2.22;
+
+  const door = new THREE.Mesh(new THREE.BoxGeometry(0.08, 1.55, 0.95), doorMat);
+  door.position.set(faceX, 0.78, 0);
+  house.add(door);
+
+  // Two glowing windows facing the road
+  [-1.35, 1.35].forEach((zOff) => {
+    const win = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.85, 0.85), windowMat);
+    win.position.set(faceX, 1.95, zOff);
+    house.add(win);
+  });
+
+  // Low front yard fence
+  const fence = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.65, 5.4), fenceMat);
+  fence.position.set(-side * 3.1, 0.32, 0);
+  house.add(fence);
+
+  return house;
 }
 
 export default function IslamicRunnerGame() {
@@ -137,15 +273,17 @@ export default function IslamicRunnerGame() {
     doubleSec: 0,
     magnetSec: 0,
     hasShield: false,
+    activeLane: 1,
+    timePhase: 'Siang',
     activeQuestion: null,
     bannerFeedback: null,
     isGameOver: false,
   });
 
-  const [gateLabels, setGateLabels] = useState<ProjectedLabel[]>([]);
   const [showSwipeHint, setShowSwipeHint] = useState(true);
 
   const mountRef = useRef<HTMLDivElement | null>(null);
+  const bgmRef = useRef<GameBgmPlayer | null>(null);
   const pausedRef = useRef(false);
   const mutedRef = useRef(false);
   const targetLaneRef = useRef<number>(1);
@@ -154,10 +292,15 @@ export default function IslamicRunnerGame() {
 
   useEffect(() => {
     pausedRef.current = paused;
-  }, [paused]);
+    if (bgmRef.current) {
+      if (paused || hud.isGameOver) bgmRef.current.stop();
+      else bgmRef.current.start(mutedRef.current);
+    }
+  }, [paused, hud.isGameOver]);
 
   useEffect(() => {
     mutedRef.current = muted;
+    bgmRef.current?.setMuted(muted);
   }, [muted]);
 
   // Load student class & 3D character config
@@ -196,10 +339,13 @@ export default function IslamicRunnerGame() {
       targetLaneRef.current = next;
       playGameSfx('swipe', mutedRef.current);
       setShowSwipeHint(false);
+      setHud((h) => ({ ...h, activeLane: next }));
     }
+    // Ensure BGM starts on first user gesture if browser suspended AudioContext
+    bgmRef.current?.start(mutedRef.current);
   }, []);
 
-  // Desktop keyboard controls (ArrowLeft/Right, A/D, Escape/P)
+  // Desktop keyboard controls
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') {
@@ -216,11 +362,12 @@ export default function IslamicRunnerGame() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [shiftLane]);
 
-  // Mobile swipe-only controls (snappy Subway-Surfers response)
+  // Mobile swipe-only controls
   const handleTouchStart = (e: React.TouchEvent<HTMLDivElement>) => {
     const t = e.touches[0];
     if (!t) return;
     swipeStartRef.current = { x: t.clientX, y: t.clientY, consumed: false };
+    bgmRef.current?.start(mutedRef.current);
   };
 
   const handleTouchMove = (e: React.TouchEvent<HTMLDivElement>) => {
@@ -240,7 +387,7 @@ export default function IslamicRunnerGame() {
     swipeStartRef.current = null;
   };
 
-  // Main Three.js Runner Engine
+  // Main Three.js Neighborhood Runner Engine
   useEffect(() => {
     if (!readyToRun || !mountRef.current) return;
     const container = mountRef.current;
@@ -250,19 +397,26 @@ export default function IslamicRunnerGame() {
     setSaveResult(null);
     setDamageFlash(false);
 
+    const bgm = new GameBgmPlayer();
+    bgmRef.current = bgm;
+    bgm.start(mutedRef.current);
+
     const bag = new QuizShuffleBag(difficulty);
 
-    // ── Three.js Setup ───────────────────────────────────────────────────────
+    // ── Three.js Setup (Daytime Start -> Dynamic Day-Night Cycle) ────────────
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color(0x1e1b4b);
-    scene.fog = new THREE.FogExp2(0x2e1065, 0.0145);
+    const skyColor = new THREE.Color(0x7dd3fc);
+    const fogColor = new THREE.Color(0xbae6fd);
+    scene.background = skyColor;
+    const fog = new THREE.FogExp2(fogColor.getHex(), 0.0095);
+    scene.fog = fog;
 
     const width = container.clientWidth || window.innerWidth;
     const height = container.clientHeight || window.innerHeight;
 
-    const camera = new THREE.PerspectiveCamera(58, width / height, 0.1, 140);
-    camera.position.set(0, 4.4, 7.0);
-    camera.lookAt(0, 1.4, -12);
+    const camera = new THREE.PerspectiveCamera(56, width / height, 0.1, 180);
+    camera.position.set(0, 4.7, 7.6);
+    camera.lookAt(0, 1.8, -14);
 
     const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
@@ -272,111 +426,170 @@ export default function IslamicRunnerGame() {
     container.innerHTML = '';
     container.appendChild(renderer.domElement);
 
-    // Lighting
-    const hemiLight = new THREE.HemisphereLight(0xe0e7ff, 0x312e81, 1.05);
+    // Dynamic Lighting
+    const hemiLight = new THREE.HemisphereLight(0xf0f9ff, 0x4ade80, 1.15);
     scene.add(hemiLight);
 
-    const dirLight = new THREE.DirectionalLight(0xffffff, 1.15);
-    dirLight.position.set(6, 14, 10);
-    dirLight.castShadow = true;
-    dirLight.shadow.mapSize.width = 512;
-    dirLight.shadow.mapSize.height = 512;
-    scene.add(dirLight);
+    const sunLight = new THREE.DirectionalLight(0xfffbeb, 1.45);
+    sunLight.position.set(14, 24, 12);
+    sunLight.castShadow = true;
+    sunLight.shadow.mapSize.width = 512;
+    sunLight.shadow.mapSize.height = 512;
+    scene.add(sunLight);
 
-    // Sky dome gradient feel via distant glowing crescent moon & stars
+    // Soft player night fill light (ramps up at night so character & path stay clear)
+    const playerGlowLight = new THREE.PointLight(0xfef08a, 0, 18);
+    playerGlowLight.position.set(0, 3.8, 2.5);
+    scene.add(playerGlowLight);
+
+    // Celestial Bodies (Sun, Moon, Night Stars)
+    const sunMesh = new THREE.Mesh(
+      new THREE.SphereGeometry(4.2, 20, 20),
+      new THREE.MeshBasicMaterial({ color: 0xfef08a })
+    );
+    scene.add(sunMesh);
+
+    const moonMesh = new THREE.Mesh(
+      new THREE.SphereGeometry(3.1, 18, 18),
+      new THREE.MeshBasicMaterial({ color: 0xe2e8f0 })
+    );
+    scene.add(moonMesh);
+
     const skyStarsGeo = new THREE.BufferGeometry();
-    const starPositions = new Float32Array(120 * 3);
-    for (let i = 0; i < 120; i++) {
-      starPositions[i * 3] = (Math.random() - 0.5) * 90;
-      starPositions[i * 3 + 1] = 10 + Math.random() * 28;
-      starPositions[i * 3 + 2] = -25 - Math.random() * 75;
+    const starPositions = new Float32Array(140 * 3);
+    for (let i = 0; i < 140; i++) {
+      starPositions[i * 3] = (Math.random() - 0.5) * 120;
+      starPositions[i * 3 + 1] = 14 + Math.random() * 34;
+      starPositions[i * 3 + 2] = -35 - Math.random() * 95;
     }
     skyStarsGeo.setAttribute('position', new THREE.BufferAttribute(starPositions, 3));
-    const skyStarsMat = new THREE.PointsMaterial({ color: 0xfef08a, size: 0.35 });
+    const skyStarsMat = new THREE.PointsMaterial({
+      color: 0xfef9c3,
+      size: 0.42,
+      transparent: true,
+      opacity: 0,
+    });
     const skyStars = new THREE.Points(skyStarsGeo, skyStarsMat);
     scene.add(skyStars);
 
-    // ── Track & Endless Scenery ──────────────────────────────────────────────
-    const roadMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.85 });
-    const road = new THREE.Mesh(new THREE.PlaneGeometry(8.8, 160), roadMat);
+    // ── Residential Road, Sidewalks & Lawns ──────────────────────────────────
+    const roadMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.88 });
+    const road = new THREE.Mesh(new THREE.PlaneGeometry(9.8, 200), roadMat);
     road.rotation.x = -Math.PI / 2;
-    road.position.set(0, 0, -55);
+    road.position.set(0, 0, -75);
     road.receiveShadow = true;
     scene.add(road);
 
-    const grassMat = new THREE.MeshStandardMaterial({ color: 0x065f46, roughness: 0.9 });
-    const leftGrass = new THREE.Mesh(new THREE.PlaneGeometry(40, 160), grassMat);
+    const sidewalkMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.8 });
+    const leftWalk = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.22, 200), sidewalkMat);
+    leftWalk.position.set(-5.65, 0.11, -75);
+    leftWalk.receiveShadow = true;
+    scene.add(leftWalk);
+
+    const rightWalk = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.22, 200), sidewalkMat);
+    rightWalk.position.set(5.65, 0.11, -75);
+    rightWalk.receiveShadow = true;
+    scene.add(rightWalk);
+
+    const grassMat = new THREE.MeshStandardMaterial({ color: 0x15803d, roughness: 0.92 });
+    const leftGrass = new THREE.Mesh(new THREE.PlaneGeometry(46, 200), grassMat);
     leftGrass.rotation.x = -Math.PI / 2;
-    leftGrass.position.set(-24.4, -0.02, -55);
+    leftGrass.position.set(-29.4, -0.02, -75);
     scene.add(leftGrass);
 
-    const rightGrass = new THREE.Mesh(new THREE.PlaneGeometry(40, 160), grassMat);
+    const rightGrass = new THREE.Mesh(new THREE.PlaneGeometry(46, 200), grassMat);
     rightGrass.rotation.x = -Math.PI / 2;
-    rightGrass.position.set(24.4, -0.02, -55);
+    rightGrass.position.set(29.4, -0.02, -75);
     scene.add(rightGrass);
 
-    // Curbs
-    const curbMat = new THREE.MeshStandardMaterial({ color: 0x7c3aed, roughness: 0.5 });
-    const leftCurb = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.25, 160), curbMat);
-    leftCurb.position.set(-4.5, 0.12, -55);
-    scene.add(leftCurb);
-
-    const rightCurb = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.25, 160), curbMat);
-    rightCurb.position.set(4.5, 0.12, -55);
-    scene.add(rightCurb);
-
-    // Scrolling lane dashes & side lanterns/trees
-    const dashMat = new THREE.MeshBasicMaterial({ color: 0xc4b5fd });
-    const dashGeo = new THREE.PlaneGeometry(0.14, 2.2);
+    // Scrolling white road lane dashes
+    const dashMat = new THREE.MeshBasicMaterial({ color: 0xf8fafc });
+    const dashGeo = new THREE.PlaneGeometry(0.16, 2.4);
     const dashes: THREE.Mesh[] = [];
-    for (let i = 0; i < 20; i++) {
-      [-1.275, 1.275].forEach((x) => {
+    for (let i = 0; i < 24; i++) {
+      [-1.425, 1.425].forEach((x) => {
         const dash = new THREE.Mesh(dashGeo, dashMat);
         dash.rotation.x = -Math.PI / 2;
-        dash.position.set(x, 0.02, 8 - i * 6.5);
+        dash.position.set(x, 0.02, 10 - i * 7);
         scene.add(dash);
         dashes.push(dash);
       });
     }
 
-    const trunkMat = new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.9 });
-    const leafMat = new THREE.MeshStandardMaterial({ color: 0x10b981, roughness: 0.7 });
-    const poleMat = new THREE.MeshStandardMaterial({ color: 0x475569, metalness: 0.5 });
-    const lanternMat = new THREE.MeshStandardMaterial({
-      color: 0xfde047,
-      emissive: 0xf59e0b,
-      emissiveIntensity: 0.85,
+    // Shared materials that glow warmly at dusk/night
+    const houseWindowMat = new THREE.MeshStandardMaterial({
+      color: 0x93c5fd,
+      emissive: 0xfde047,
+      emissiveIntensity: 0.05,
+      roughness: 0.25,
+    });
+    const lampBulbMat = new THREE.MeshStandardMaterial({
+      color: 0xfef9c3,
+      emissive: 0xfbbf24,
+      emissiveIntensity: 0.1,
+      roughness: 0.2,
     });
 
-    const props: THREE.Group[] = [];
-    for (let i = 0; i < 16; i++) {
+    const houseWalls = [0xfff7ed, 0xeff6ff, 0xecfdf5, 0xfef3c7, 0xfdf2f8, 0xf1f5f9];
+    const houseRoofs = [0xc2410c, 0x9a3412, 0x334155, 0xb45309, 0x7c2d12, 0x475569];
+    const trunkMat = new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.9 });
+    const leafMat = new THREE.MeshStandardMaterial({ color: 0x16a34a, roughness: 0.78 });
+    const poleMat = new THREE.MeshStandardMaterial({ color: 0x475569, metalness: 0.45, roughness: 0.5 });
+
+    // Scrolling Neighborhood Blocks (Houses + Trees + Street Lamps)
+    const neighborhoodBlocks: THREE.Group[] = [];
+    const blockSpacing = 12;
+    const blockCount = 14;
+
+    for (let i = 0; i < blockCount; i++) {
       [-1, 1].forEach((side) => {
-        const prop = new THREE.Group();
-        const isLantern = i % 2 === 0;
-        if (isLantern) {
-          const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.1, 3.4, 8), poleMat);
-          pole.position.y = 1.7;
-          prop.add(pole);
-          const lamp = new THREE.Mesh(new THREE.OctahedronGeometry(0.32, 0), lanternMat);
-          lamp.position.y = 3.55;
-          prop.add(lamp);
-        } else {
-          const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.24, 1.8, 8), trunkMat);
-          trunk.position.y = 0.9;
-          prop.add(trunk);
-          const crown = new THREE.Mesh(new THREE.ConeGeometry(1.05, 2.4, 8), leafMat);
-          crown.position.y = 2.6;
-          prop.add(crown);
-        }
-        prop.position.set(side * 6.2, 0, 8 - i * 8);
-        scene.add(prop);
-        props.push(prop);
+        const block = new THREE.Group();
+        const paletteIdx = (i + (side === 1 ? 2 : 0)) % houseWalls.length;
+
+        // House
+        const house = buildHouseProp(
+          side as -1 | 1,
+          houseWalls[paletteIdx],
+          houseRoofs[paletteIdx],
+          houseWindowMat
+        );
+        house.position.set(side * 10.2, 0, 0);
+        block.add(house);
+
+        // Yard Tree next to house
+        const tree = new THREE.Group();
+        const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.24, 1.7, 8), trunkMat);
+        trunk.position.y = 0.85;
+        tree.add(trunk);
+        const foliage = new THREE.Mesh(new THREE.SphereGeometry(1.05, 10, 10), leafMat);
+        foliage.position.y = 2.3;
+        tree.add(foliage);
+        tree.position.set(side * 7.6, 0, 4.4);
+        block.add(tree);
+
+        // Sidewalk Street Lamp
+        const lamp = new THREE.Group();
+        const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.09, 4.2, 8), poleMat);
+        pole.position.y = 2.1;
+        lamp.add(pole);
+        const arm = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.08, 0.08), poleMat);
+        arm.position.set(-side * 0.42, 4.15, 0);
+        lamp.add(arm);
+        const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.22, 10, 10), lampBulbMat);
+        bulb.position.set(-side * 0.82, 4.02, 0);
+        lamp.add(bulb);
+        lamp.position.set(side * 5.7, 0.2, -3.5);
+        block.add(lamp);
+
+        block.position.set(0, 0, 10 - i * blockSpacing);
+        scene.add(block);
+        neighborhoodBlocks.push(block);
       });
     }
 
     // ── Player Character 3D ──────────────────────────────────────────────────
     const character = buildCharacter3D(charConfig);
-    character.group.rotation.y = Math.PI; // Face down the track (-Z)
+    character.group.rotation.y = Math.PI;
     character.group.position.set(0, 0, 0);
     scene.add(character.group);
 
@@ -385,9 +598,10 @@ export default function IslamicRunnerGame() {
     const pickups: PickupEntity[] = [];
     const particles: Particle[] = [];
 
-    const pillarGeo = new THREE.CylinderGeometry(0.12, 0.14, 3.1, 10);
-    const barGeo = new THREE.BoxGeometry(2.25, 0.34, 0.28);
-    const panelGeo = new THREE.PlaneGeometry(2.05, 2.55);
+    const pillarGeo = new THREE.CylinderGeometry(0.11, 0.13, 3.0, 10);
+    const boardGeo = new THREE.PlaneGeometry(2.58, 1.29);
+    const boardBackGeo = new THREE.BoxGeometry(2.64, 1.35, 0.14);
+    const panelGeo = new THREE.PlaneGeometry(2.35, 2.65);
     const starGeo = new THREE.OctahedronGeometry(0.36, 0);
     const starMat = new THREE.MeshStandardMaterial({
       color: 0xfacc15,
@@ -417,13 +631,12 @@ export default function IslamicRunnerGame() {
     };
 
     const spawnPickupsBeforeWave = (waveZ: number) => {
-      // Spawn 3 bonus stars in a random lane
       const starLane = Math.floor(Math.random() * 3);
       for (let i = 0; i < 3; i++) {
         const g = new THREE.Group();
         const mesh = new THREE.Mesh(starGeo, starMat);
         g.add(mesh);
-        g.position.set(LANE_X[starLane], 1.15, waveZ + 12 + i * 3.8);
+        g.position.set(LANE_X[starLane], 1.15, waveZ + 18 + i * 4.2);
         scene.add(g);
         pickups.push({
           mesh: g,
@@ -434,8 +647,7 @@ export default function IslamicRunnerGame() {
         });
       }
 
-      // 65% chance to spawn a special Booster between waves
-      if (Math.random() < 0.65) {
+      if (Math.random() < 0.7) {
         const boosterLane = (starLane + 1 + Math.floor(Math.random() * 2)) % 3;
         const spec = BOOSTER_SPECS[Math.floor(Math.random() * BOOSTER_SPECS.length)];
         const g = new THREE.Group();
@@ -456,7 +668,7 @@ export default function IslamicRunnerGame() {
         ring.rotation.x = Math.PI / 2;
         g.add(ring);
 
-        g.position.set(LANE_X[boosterLane], 1.25, waveZ + 18);
+        g.position.set(LANE_X[boosterLane], 1.25, waveZ + 26);
         scene.add(g);
         pickups.push({
           mesh: g,
@@ -473,11 +685,8 @@ export default function IslamicRunnerGame() {
       const waveGroup = new THREE.Group();
       waveGroup.position.z = zPos;
 
-      const labelPositions: [THREE.Vector3, THREE.Vector3, THREE.Vector3] = [
-        new THREE.Vector3(LANE_X[0], 2.15, zPos),
-        new THREE.Vector3(LANE_X[1], 2.15, zPos),
-        new THREE.Vector3(LANE_X[2], 2.15, zPos),
-      ];
+      const waveTextures: THREE.CanvasTexture[] = [];
+      const waveMaterials: THREE.Material[] = [];
 
       for (let lane = 0; lane < 3; lane++) {
         const lx = LANE_X[lane];
@@ -485,49 +694,87 @@ export default function IslamicRunnerGame() {
         const frameMat = new THREE.MeshStandardMaterial({
           color: gateCol,
           emissive: gateCol,
-          emissiveIntensity: 0.25,
+          emissiveIntensity: 0.3,
           roughness: 0.35,
-          metalness: 0.25,
+          metalness: 0.2,
         });
         const panelMat = new THREE.MeshBasicMaterial({
           color: gateCol,
           transparent: true,
-          opacity: 0.24,
+          opacity: 0.18,
           side: THREE.DoubleSide,
         });
+        const boardTex = createAnswerBoardTexture(
+          LANE_LETTERS[lane],
+          q.options[lane],
+          GATE_HEX_STR[lane]
+        );
+        const boardFaceMat = new THREE.MeshBasicMaterial({
+          map: boardTex,
+          transparent: true,
+        });
+
+        waveTextures.push(boardTex);
+        waveMaterials.push(frameMat, panelMat, boardFaceMat);
 
         const leftPillar = new THREE.Mesh(pillarGeo, frameMat);
-        leftPillar.position.set(lx - 1.05, 1.55, 0);
+        leftPillar.position.set(lx - 1.2, 1.5, 0);
         waveGroup.add(leftPillar);
 
         const rightPillar = new THREE.Mesh(pillarGeo, frameMat);
-        rightPillar.position.set(lx + 1.05, 1.55, 0);
+        rightPillar.position.set(lx + 1.2, 1.5, 0);
         waveGroup.add(rightPillar);
 
-        const topBar = new THREE.Mesh(barGeo, frameMat);
-        topBar.position.set(lx, 3.12, 0);
-        waveGroup.add(topBar);
-
+        // Translucent energy gate
         const panel = new THREE.Mesh(panelGeo, panelMat);
-        panel.position.set(lx, 1.45, 0);
+        panel.position.set(lx, 1.4, 0);
         waveGroup.add(panel);
+
+        // Crisp non-overlapping 3D signboard mounted above the arch
+        const boardBacking = new THREE.Mesh(boardBackGeo, frameMat);
+        boardBacking.position.set(lx, 3.55, 0);
+        waveGroup.add(boardBacking);
+
+        const boardFront = new THREE.Mesh(boardGeo, boardFaceMat);
+        boardFront.position.set(lx, 3.55, 0.08);
+        waveGroup.add(boardFront);
       }
 
       scene.add(waveGroup);
       gateWaves.push({
         group: waveGroup,
+        textures: waveTextures,
+        materials: waveMaterials,
         z: zPos,
         question: q,
         resolved: false,
-        labelPositions,
       });
 
       spawnPickupsBeforeWave(zPos);
     };
 
-    // Spawn initial 2 waves
-    spawnGateWave(-52);
-    spawnGateWave(-52 - diffMeta.gateSpacing);
+    // Generous initial spacing so player has plenty of time to read & swipe
+    spawnGateWave(-68);
+    spawnGateWave(-68 - diffMeta.gateSpacing);
+
+    // ── Day-Night Color Palettes ─────────────────────────────────────────────
+    const colDaySky = new THREE.Color(0x7dd3fc);
+    const colSunsetSky = new THREE.Color(0xf97316);
+    const colNightSky = new THREE.Color(0x0f172a);
+    const colDawnSky = new THREE.Color(0xf472b6);
+
+    const colDayFog = new THREE.Color(0xbae6fd);
+    const colSunsetFog = new THREE.Color(0xfdba74);
+    const colNightFog = new THREE.Color(0x1e1b4b);
+    const colDawnFog = new THREE.Color(0xfbcfe8);
+
+    const colDaySun = new THREE.Color(0xfffbeb);
+    const colSunsetSun = new THREE.Color(0xfb923c);
+    const colNightMoon = new THREE.Color(0x93c5fd);
+
+    const tmpSky = new THREE.Color();
+    const tmpFog = new THREE.Color();
+    const tmpLight = new THREE.Color();
 
     // ── Mutable Run State ────────────────────────────────────────────────────
     let score = 0;
@@ -545,13 +792,15 @@ export default function IslamicRunnerGame() {
     let shakeTimer = 0;
     let isGameOver = false;
     let playerX = 0;
+    let dayCycle = 0.08; // Start in bright morning/daylight
+    let currentPhase: HudState['timePhase'] = 'Siang';
 
     const showFeedback = (text: string, tone: 'good' | 'bad' | 'info') => {
       setHud((prev) => ({ ...prev, bannerFeedback: { text, tone } }));
       if (feedbackTimeoutRef.current) window.clearTimeout(feedbackTimeoutRef.current);
       feedbackTimeoutRef.current = window.setTimeout(() => {
         setHud((prev) => ({ ...prev, bannerFeedback: null }));
-      }, 1450);
+      }, 1500);
     };
 
     const syncHud = (activeQ: ShuffledQuestion | null) => {
@@ -566,6 +815,8 @@ export default function IslamicRunnerGame() {
         doubleSec: Math.ceil(doubleTimer),
         magnetSec: Math.ceil(magnetTimer),
         hasShield,
+        activeLane: targetLaneRef.current,
+        timePhase: currentPhase,
         activeQuestion: activeQ,
         isGameOver,
       }));
@@ -588,13 +839,12 @@ export default function IslamicRunnerGame() {
     let rafId = 0;
     let lastTime = performance.now();
     let hudSyncAccum = 0;
-    const projVec = new THREE.Vector3();
 
     const triggerGameOver = () => {
       isGameOver = true;
+      bgm.stop();
       playGameSfx('gameover', mutedRef.current);
       syncHud(null);
-      setGateLabels([]);
       if (studentNis) {
         setSaveResult({
           saving: true,
@@ -623,6 +873,81 @@ export default function IslamicRunnerGame() {
       }
     };
 
+    const updateDayNight = (dt: number) => {
+      // Complete full Siang -> Sore -> Malam -> Pagi cycle every ~58 seconds
+      dayCycle = (dayCycle + dt / 58) % 1;
+
+      let nightFactor = 0;
+      if (dayCycle < 0.34) {
+        // Siang Cerah
+        currentPhase = 'Siang';
+        tmpSky.copy(colDaySky);
+        tmpFog.copy(colDayFog);
+        tmpLight.copy(colDaySun);
+        nightFactor = 0;
+      } else if (dayCycle < 0.48) {
+        // Siang -> Sore (Golden Hour)
+        currentPhase = 'Sore';
+        const t = (dayCycle - 0.34) / 0.14;
+        tmpSky.lerpColors(colDaySky, colSunsetSky, t);
+        tmpFog.lerpColors(colDayFog, colSunsetFog, t);
+        tmpLight.lerpColors(colDaySun, colSunsetSun, t);
+        nightFactor = t * 0.45;
+      } else if (dayCycle < 0.58) {
+        // Sore -> Malam
+        currentPhase = 'Malam';
+        const t = (dayCycle - 0.48) / 0.1;
+        tmpSky.lerpColors(colSunsetSky, colNightSky, t);
+        tmpFog.lerpColors(colSunsetFog, colNightFog, t);
+        tmpLight.lerpColors(colSunsetSun, colNightMoon, t);
+        nightFactor = 0.45 + t * 0.55;
+      } else if (dayCycle < 0.84) {
+        // Malam Tenang
+        currentPhase = 'Malam';
+        tmpSky.copy(colNightSky);
+        tmpFog.copy(colNightFog);
+        tmpLight.copy(colNightMoon);
+        nightFactor = 1;
+      } else if (dayCycle < 0.92) {
+        // Malam -> Fajar
+        currentPhase = 'Pagi';
+        const t = (dayCycle - 0.84) / 0.08;
+        tmpSky.lerpColors(colNightSky, colDawnSky, t);
+        tmpFog.lerpColors(colNightFog, colDawnFog, t);
+        tmpLight.lerpColors(colNightMoon, colSunsetSun, t);
+        nightFactor = 1 - t * 0.65;
+      } else {
+        // Fajar -> Siang
+        currentPhase = 'Pagi';
+        const t = (dayCycle - 0.92) / 0.08;
+        tmpSky.lerpColors(colDawnSky, colDaySky, t);
+        tmpFog.lerpColors(colDawnFog, colDayFog, t);
+        tmpLight.lerpColors(colSunsetSun, colDaySun, t);
+        nightFactor = 0.35 * (1 - t);
+      }
+
+      skyColor.copy(tmpSky);
+      fog.color.copy(tmpFog);
+      sunLight.color.copy(tmpLight);
+      sunLight.intensity = 1.45 - nightFactor * 0.85;
+      hemiLight.intensity = 1.15 - nightFactor * 0.55;
+      playerGlowLight.intensity = nightFactor * 2.1;
+
+      // Windows & street lamps glow warmly at dusk/night
+      houseWindowMat.emissiveIntensity = 0.04 + nightFactor * 1.15;
+      lampBulbMat.emissiveIntensity = 0.08 + nightFactor * 1.45;
+      skyStarsMat.opacity = Math.max(0, (nightFactor - 0.35) / 0.65);
+
+      // Orbit Sun & Moon across the distant horizon
+      const sunAngle = (dayCycle - 0.18) * Math.PI * 2;
+      sunMesh.position.set(Math.cos(sunAngle) * 42, Math.sin(sunAngle) * 30 + 6, -98);
+      sunMesh.visible = sunMesh.position.y > -4;
+
+      const moonAngle = sunAngle + Math.PI;
+      moonMesh.position.set(Math.cos(moonAngle) * 42, Math.sin(moonAngle) * 30 + 6, -98);
+      moonMesh.visible = moonMesh.position.y > -4;
+    };
+
     const animate = (now: number) => {
       rafId = requestAnimationFrame(animate);
       const rawDt = Math.min(0.05, (now - lastTime) / 1000);
@@ -634,8 +959,8 @@ export default function IslamicRunnerGame() {
       }
 
       const dt = rawDt;
+      updateDayNight(dt);
 
-      // Update booster timers
       if (slowTimer > 0) slowTimer = Math.max(0, slowTimer - dt);
       if (doubleTimer > 0) doubleTimer = Math.max(0, doubleTimer - dt);
       if (magnetTimer > 0) magnetTimer = Math.max(0, magnetTimer - dt);
@@ -646,7 +971,6 @@ export default function IslamicRunnerGame() {
       const effectiveSpeed = slowTimer > 0 ? currentSpeed * 0.55 : currentSpeed;
       const moveDz = effectiveSpeed * dt;
 
-      // Passive distance score
       score += moveDz * 0.4 * (doubleTimer > 0 ? 2 : 1);
 
       // Smooth lane X interpolation & banking
@@ -654,8 +978,9 @@ export default function IslamicRunnerGame() {
       const dx = targetX - playerX;
       playerX += dx * Math.min(1, dt * 15);
       character.group.position.x = playerX;
+      playerGlowLight.position.x = playerX;
 
-      const bankAngle = Math.max(-0.32, Math.min(0.32, -dx * 0.18));
+      const bankAngle = Math.max(-0.32, Math.min(0.32, -dx * 0.16));
       character.updateAnimation(dt, {
         mode: 'run',
         speedFactor: effectiveSpeed / 13,
@@ -665,14 +990,14 @@ export default function IslamicRunnerGame() {
         hasShield,
       });
 
-      // Scroll dashes & props
+      // Scroll dashes & residential neighborhood blocks
       for (const d of dashes) {
         d.position.z += moveDz;
-        if (d.position.z > 10) d.position.z -= 20 * 6.5;
+        if (d.position.z > 12) d.position.z -= 24 * 7;
       }
-      for (const p of props) {
-        p.position.z += moveDz;
-        if (p.position.z > 10) p.position.z -= 16 * 8;
+      for (const b of neighborhoodBlocks) {
+        b.position.z += moveDz;
+        if (b.position.z > 16) b.position.z -= blockCount * blockSpacing;
       }
 
       // Move pickups & check collisions
@@ -683,8 +1008,7 @@ export default function IslamicRunnerGame() {
         pk.mesh.rotation.y += dt * 3.2;
         pk.mesh.position.y = 1.2 + Math.sin(now * 0.005 + i) * 0.16;
 
-        // Magnet pulls stars smoothly toward player
-        if (pk.kind === 'star' && magnetTimer > 0 && pk.z > -18 && pk.z < 2.2) {
+        if (pk.kind === 'star' && magnetTimer > 0 && pk.z > -20 && pk.z < 2.2) {
           pk.mesh.position.x += (playerX - pk.mesh.position.x) * Math.min(1, dt * 12);
           pk.z += dt * 10;
           pk.mesh.position.z = pk.z;
@@ -693,7 +1017,7 @@ export default function IslamicRunnerGame() {
         if (
           !pk.collected &&
           Math.abs(pk.z) < 1.35 &&
-          Math.abs(pk.mesh.position.x - playerX) < 1.15
+          Math.abs(pk.mesh.position.x - playerX) < 1.25
         ) {
           pk.collected = true;
           scene.remove(pk.mesh);
@@ -733,7 +1057,7 @@ export default function IslamicRunnerGame() {
           continue;
         }
 
-        if (pk.z > 9) {
+        if (pk.z > 10) {
           scene.remove(pk.mesh);
           pickups.splice(i, 1);
         }
@@ -794,10 +1118,12 @@ export default function IslamicRunnerGame() {
           }
         }
 
-        if (wave.z > 10) {
+        if (wave.z > 12) {
           scene.remove(wave.group);
+          wave.textures.forEach((t) => t.dispose());
+          wave.materials.forEach((m) => m.dispose());
           gateWaves.splice(i, 1);
-          const furthestZ = gateWaves.reduce((min, g) => Math.min(min, g.z), -20);
+          const furthestZ = gateWaves.reduce((min, g) => Math.min(min, g.z), -30);
           spawnGateWave(furthestZ - diffMeta.gateSpacing);
         }
       }
@@ -819,40 +1145,12 @@ export default function IslamicRunnerGame() {
       // Camera smooth follow + shake
       const shakeX = shakeTimer > 0 ? (Math.random() - 0.5) * 0.45 : 0;
       const shakeY = shakeTimer > 0 ? (Math.random() - 0.5) * 0.35 : 0;
-      camera.position.x += (playerX * 0.34 - camera.position.x) * Math.min(1, dt * 8) + shakeX;
-      camera.position.y = 4.4 + shakeY;
-      camera.lookAt(playerX * 0.22, 1.45, -13);
+      camera.position.x += (playerX * 0.32 - camera.position.x) * Math.min(1, dt * 8) + shakeX;
+      camera.position.y = 4.7 + shakeY;
+      camera.lookAt(playerX * 0.2, 1.85, -14);
 
       renderer.render(scene, camera);
 
-      // Project the next unresolved gate wave's 3 answer labels to screen coords
-      const nextWave = gateWaves.find((w) => !w.resolved && w.z < -2.2 && w.z > -54);
-      if (nextWave) {
-        const cw = container.clientWidth || window.innerWidth;
-        const ch = container.clientHeight || window.innerHeight;
-        const projected: ProjectedLabel[] = [];
-        for (let lane = 0; lane < 3; lane++) {
-          projVec.set(LANE_X[lane], 3.35, nextWave.z);
-          projVec.project(camera);
-          const sx = (projVec.x * 0.5 + 0.5) * cw;
-          const sy = (-projVec.y * 0.5 + 0.5) * ch;
-          const dist = Math.max(4, Math.abs(nextWave.z));
-          const scale = Math.max(0.68, Math.min(1.06, 22 / dist));
-          projected.push({
-            x: sx,
-            y: sy,
-            scale,
-            visible: projVec.z < 1 && sy > 110 && sy < ch - 40,
-            text: nextWave.question.options[lane],
-            letter: LANE_LETTERS[lane],
-          });
-        }
-        setGateLabels(projected);
-      } else {
-        setGateLabels([]);
-      }
-
-      // Periodic HUD state sync (~12fps to keep React ultra-light)
       hudSyncAccum += dt;
       if (hudSyncAccum >= 0.085) {
         hudSyncAccum = 0;
@@ -865,8 +1163,13 @@ export default function IslamicRunnerGame() {
 
     return () => {
       cancelAnimationFrame(rafId);
+      bgm.stop();
       window.removeEventListener('resize', onResize);
       if (feedbackTimeoutRef.current) window.clearTimeout(feedbackTimeoutRef.current);
+      gateWaves.forEach((w) => {
+        w.textures.forEach((t) => t.dispose());
+        w.materials.forEach((m) => m.dispose());
+      });
       character.dispose();
       renderer.dispose();
     };
@@ -883,6 +1186,8 @@ export default function IslamicRunnerGame() {
       doubleSec: 0,
       magnetSec: 0,
       hasShield: false,
+      activeLane: 1,
+      timePhase: 'Siang',
       activeQuestion: null,
       bannerFeedback: null,
       isGameOver: false,
@@ -892,7 +1197,7 @@ export default function IslamicRunnerGame() {
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-[#1E1B4B] overflow-hidden select-none touch-none"
+      className="fixed inset-0 z-50 bg-[#0F172A] overflow-hidden select-none touch-none"
       onTouchStart={handleTouchStart}
       onTouchMove={handleTouchMove}
       onTouchEnd={handleTouchEnd}
@@ -904,34 +1209,6 @@ export default function IslamicRunnerGame() {
       {damageFlash && (
         <div className="pointer-events-none fixed inset-0 bg-rose-500/35 z-20 transition-opacity" />
       )}
-
-      {/* Projected 3D Gate Answer Pills */}
-      <div className="pointer-events-none fixed inset-0 z-10 overflow-hidden">
-        {gateLabels.map((lbl, idx) =>
-          lbl.visible ? (
-            <div
-              key={idx}
-              style={{
-                transform: `translate(-50%, -50%) translate3d(${lbl.x}px, ${lbl.y}px, 0) scale(${lbl.scale})`,
-              }}
-              className={`absolute top-0 left-0 max-w-[132px] px-2.5 py-1.5 rounded-xl text-center shadow-lg border backdrop-blur-md ${
-                idx === 0
-                  ? 'bg-indigo-600/90 border-indigo-300/70 text-white'
-                  : idx === 1
-                  ? 'bg-violet-600/90 border-violet-300/70 text-white'
-                  : 'bg-teal-600/90 border-teal-300/70 text-white'
-              }`}
-            >
-              <span className="inline-block text-[9px] font-black bg-white/20 px-1.5 py-0.2 rounded mr-1">
-                {lbl.letter}
-              </span>
-              <span className="text-[11px] font-extrabold leading-tight break-words">
-                {lbl.text}
-              </span>
-            </div>
-          ) : null
-        )}
-      </div>
 
       {/* TOP HUD */}
       <div className="fixed top-0 inset-x-0 z-30 pt-notch px-3 sm:px-5 pb-2 pointer-events-none">
@@ -960,17 +1237,26 @@ export default function IslamicRunnerGame() {
                 onClick={() => setMuted((m) => !m)}
                 className={`w-9 h-9 rounded-xl border flex items-center justify-center backdrop-blur-md active:scale-95 cursor-pointer ${
                   muted
-                    ? 'bg-rose-500/40 border-rose-300/40 text-rose-100'
+                    ? 'bg-rose-500/50 border-rose-300/40 text-rose-100'
                     : 'bg-slate-900/65 border-white/15 text-white'
                 }`}
-                title={muted ? 'Nyalakan Suara' : 'Matikan Suara'}
+                title={muted ? 'Nyalakan Musik & Suara' : 'Matikan Musik & Suara'}
               >
                 <Volume2 className={`w-4 h-4 ${muted ? 'opacity-45' : ''}`} />
               </button>
             </div>
 
-            {/* Hearts */}
-            <div className="flex items-center gap-1 bg-slate-900/65 border border-white/15 px-3 py-1.5 rounded-2xl backdrop-blur-md">
+            {/* Hearts + Day/Night Indicator */}
+            <div className="flex items-center gap-1.5 bg-slate-900/65 border border-white/15 px-3 py-1.5 rounded-2xl backdrop-blur-md">
+              <span className="text-xs mr-0.5" title={`Waktu: ${hud.timePhase}`}>
+                {hud.timePhase === 'Siang'
+                  ? '☀️'
+                  : hud.timePhase === 'Sore'
+                  ? '🌅'
+                  : hud.timePhase === 'Malam'
+                  ? '🌙'
+                  : '🌤️'}
+              </span>
               {[0, 1, 2].map((idx) => (
                 <span
                   key={idx}
@@ -982,7 +1268,7 @@ export default function IslamicRunnerGame() {
                 </span>
               ))}
               {hud.hasShield && (
-                <span className="ml-1 inline-flex items-center text-cyan-300 text-xs font-black">
+                <span className="ml-0.5 inline-flex items-center text-cyan-300 text-xs font-black">
                   <Shield className="w-3.5 h-3.5" />
                 </span>
               )}
@@ -1003,31 +1289,31 @@ export default function IslamicRunnerGame() {
           {(hud.slowSec > 0 || hud.doubleSec > 0 || hud.magnetSec > 0 || hud.hasShield) && (
             <div className="flex items-center justify-center gap-1.5 flex-wrap">
               {hud.slowSec > 0 && (
-                <span className="text-[11px] font-black px-2.5 py-0.5 rounded-full bg-sky-500/85 text-white shadow">
+                <span className="text-[11px] font-black px-2.5 py-0.5 rounded-full bg-sky-500/90 text-white shadow">
                   🐢 Slow {hud.slowSec}d
                 </span>
               )}
               {hud.doubleSec > 0 && (
-                <span className="text-[11px] font-black px-2.5 py-0.5 rounded-full bg-amber-500/90 text-slate-950 shadow">
+                <span className="text-[11px] font-black px-2.5 py-0.5 rounded-full bg-amber-400 text-slate-950 shadow">
                   ⚡ 2× Poin {hud.doubleSec}d
                 </span>
               )}
               {hud.magnetSec > 0 && (
-                <span className="text-[11px] font-black px-2.5 py-0.5 rounded-full bg-fuchsia-500/85 text-white shadow">
+                <span className="text-[11px] font-black px-2.5 py-0.5 rounded-full bg-fuchsia-500/90 text-white shadow">
                   🧲 Magnet {hud.magnetSec}d
                 </span>
               )}
               {hud.hasShield && (
-                <span className="text-[11px] font-black px-2.5 py-0.5 rounded-full bg-cyan-500/85 text-slate-950 shadow">
+                <span className="text-[11px] font-black px-2.5 py-0.5 rounded-full bg-cyan-400 text-slate-950 shadow">
                   🛡️ Perisai Siap
                 </span>
               )}
             </div>
           )}
 
-          {/* Question Card */}
+          {/* Question Card (with active lane highlight — clean & zero overlap) */}
           {hud.activeQuestion && !hud.isGameOver && (
-            <div className="bg-white/95 backdrop-blur-md rounded-2xl p-3 shadow-xl border border-purple-200/80">
+            <div className="bg-white/95 backdrop-blur-md rounded-2xl p-3 shadow-xl border border-slate-200/90">
               <div className="flex items-center justify-between gap-2 mb-1">
                 <span className="text-[10px] font-black uppercase tracking-wider px-2 py-0.5 rounded-full bg-purple-100 text-[#5A29D6]">
                   {hud.activeQuestion.topic} • {hud.activeQuestion.gradeRange}
@@ -1040,21 +1326,31 @@ export default function IslamicRunnerGame() {
                 {hud.activeQuestion.question}
               </p>
               <div className="grid grid-cols-3 gap-1.5 mt-2">
-                {hud.activeQuestion.options.map((opt, idx) => (
-                  <div
-                    key={idx}
-                    className={`rounded-xl px-2 py-1 text-center border text-[10px] sm:text-xs font-bold leading-tight ${
-                      idx === 0
-                        ? 'bg-indigo-50 border-indigo-200 text-indigo-800'
-                        : idx === 1
-                        ? 'bg-violet-50 border-violet-200 text-violet-800'
-                        : 'bg-teal-50 border-teal-200 text-teal-800'
-                    }`}
-                  >
-                    <span className="font-black mr-1">{LANE_LETTERS[idx]}.</span>
-                    {opt}
-                  </div>
-                ))}
+                {hud.activeQuestion.options.map((opt, idx) => {
+                  const isCurrentLane = hud.activeLane === idx;
+                  const baseTone =
+                    idx === 0
+                      ? isCurrentLane
+                        ? 'bg-indigo-600 border-indigo-700 text-white ring-2 ring-indigo-300'
+                        : 'bg-indigo-50 border-indigo-200 text-indigo-900'
+                      : idx === 1
+                      ? isCurrentLane
+                        ? 'bg-violet-600 border-violet-700 text-white ring-2 ring-violet-300'
+                        : 'bg-violet-50 border-violet-200 text-violet-900'
+                      : isCurrentLane
+                      ? 'bg-teal-600 border-teal-700 text-white ring-2 ring-teal-300'
+                      : 'bg-teal-50 border-teal-200 text-teal-900';
+
+                  return (
+                    <div
+                      key={idx}
+                      className={`rounded-xl px-2 py-1.5 text-center border text-[10px] sm:text-xs font-extrabold leading-tight transition-all ${baseTone}`}
+                    >
+                      <span className="inline-block font-black mr-1">{LANE_LETTERS[idx]}.</span>
+                      {opt}
+                    </div>
+                  );
+                })}
               </div>
             </div>
           )}
@@ -1093,7 +1389,8 @@ export default function IslamicRunnerGame() {
           <div className="bg-white rounded-3xl p-6 w-full max-w-xs text-center shadow-2xl space-y-4">
             <h2 className="text-xl font-black text-slate-900">Game Dijeda</h2>
             <p className="text-xs text-slate-500">
-              Skor sementara: <strong className="text-[#5A29D6]">{hud.score.toLocaleString('id-ID')}</strong>
+              Skor sementara:{' '}
+              <strong className="text-[#5A29D6]">{hud.score.toLocaleString('id-ID')}</strong>
             </p>
             <div className="space-y-2">
               <button
@@ -1140,9 +1437,7 @@ export default function IslamicRunnerGame() {
               {(saveResult?.newAllTime || saveResult?.newMonthly) && (
                 <p className="inline-flex items-center gap-1 text-xs font-black text-amber-600 bg-amber-50 border border-amber-200 px-3 py-1 rounded-full mt-2">
                   <Sparkles className="w-3.5 h-3.5" />
-                  {saveResult.newAllTime
-                    ? 'Rekor All-Time Baru!'
-                    : 'Rekor Bulanan Baru!'}
+                  {saveResult.newAllTime ? 'Rekor All-Time Baru!' : 'Rekor Bulanan Baru!'}
                 </p>
               )}
             </div>

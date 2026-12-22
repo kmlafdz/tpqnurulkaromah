@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { collection, doc, getDoc, onSnapshot, query, where } from 'firebase/firestore';
 import { db } from '@/lib/firebase';
 import { useAuthStore } from '@/store/authStore';
-import { DIFFICULTY_META, ISLAMIC_QUIZ_BANK, type GameDifficulty } from '@/lib/islamicQuizBank';
+import { DIFFICULTY_META, type GameDifficulty } from '@/lib/islamicQuizBank';
 import {
   ACCESSORY_PRESETS,
   buildCharacter3D,
@@ -29,11 +29,21 @@ import {
   Loader2,
   Play,
   Save,
-  Sparkles,
   User,
+  X,
 } from '@/components/VadivamIcons';
 
 type HubTab = 'games' | 'character' | 'leaderboard';
+
+interface LeaderboardRow {
+  studentId: string;
+  studentName: string;
+  totalScore: number;
+  correctCount: number;
+  maxCombo: number;
+  difficulty?: GameDifficulty;
+  breakdown?: { mudah: number; sedang: number; sulit: number };
+}
 
 function Character3DPreview({
   config,
@@ -70,7 +80,6 @@ function Character3DPreview({
     dir.position.set(3, 5, 4);
     scene.add(dir);
 
-    // Pedestal disc
     const pedestalGeo = new THREE.CylinderGeometry(0.95, 1.05, 0.14, 28);
     const pedestalMat = new THREE.MeshStandardMaterial({
       color: 0xede9fe,
@@ -149,7 +158,7 @@ export default function StudentGameHub() {
   const studentName = userData?.displayName || userData?.username || 'Santri';
 
   const [activeTab, setActiveTab] = useState<HubTab>('games');
-  const [difficulty, setDifficulty] = useState<GameDifficulty>('mudah');
+  const [showDifficultyModal, setShowDifficultyModal] = useState(false);
   const [className, setClassName] = useState('');
   const [charConfig, setCharConfig] = useState<StudentCharacterConfig>(DEFAULT_CHARACTER_CONFIG);
   const [savingChar, setSavingChar] = useState(false);
@@ -197,7 +206,27 @@ export default function StudentGameHub() {
     return () => unsub();
   }, [className]);
 
-  const leaderboard = useMemo(() => {
+  // Total High Score for this game = sum of best scores across Mudah + Sedang + Sulit
+  const myDifficultyBests = useMemo(() => {
+    const bests = { mudah: 0, sedang: 0, sulit: 0 };
+    for (const s of rawScores) {
+      if (s.studentId !== studentNis || s.gameId !== 'lari-islami' || s.period !== 'alltime') {
+        continue;
+      }
+      if (s.difficulty === 'mudah') bests.mudah = Math.max(bests.mudah, s.score);
+      if (s.difficulty === 'sedang') bests.sedang = Math.max(bests.sedang, s.score);
+      if (s.difficulty === 'sulit') bests.sulit = Math.max(bests.sulit, s.score);
+    }
+    return bests;
+  }, [rawScores, studentNis]);
+
+  const myTotalGameHighScore =
+    myDifficultyBests.mudah + myDifficultyBests.sedang + myDifficultyBests.sulit;
+
+  // Leaderboard calculation:
+  // - When 'all' (Total Game) is selected: sum each student's best Mudah + Sedang + Sulit scores.
+  // - When a specific difficulty is selected: show that difficulty's score directly.
+  const leaderboard = useMemo<LeaderboardRow[]>(() => {
     const filtered = rawScores.filter((item) => {
       if (item.gameId !== 'lari-islami') return false;
       if (item.period !== lbPeriod) return false;
@@ -206,22 +235,70 @@ export default function StudentGameHub() {
       return true;
     });
 
-    // If 'all' difficulty selected, keep highest score per student
-    const byStudent = new Map<string, GameScoreEntry>();
-    for (const entry of filtered) {
-      const prev = byStudent.get(entry.studentId);
-      if (!prev || entry.score > prev.score) {
-        byStudent.set(entry.studentId, entry);
+    if (lbDiff !== 'all') {
+      const byStudent = new Map<string, GameScoreEntry>();
+      for (const entry of filtered) {
+        const prev = byStudent.get(entry.studentId);
+        if (!prev || entry.score > prev.score) byStudent.set(entry.studentId, entry);
       }
+      return Array.from(byStudent.values())
+        .map((e) => ({
+          studentId: e.studentId,
+          studentName: e.studentName,
+          totalScore: e.score,
+          correctCount: e.correctCount,
+          maxCombo: e.maxCombo,
+          difficulty: e.difficulty,
+        }))
+        .sort((a, b) => b.totalScore - a.totalScore);
     }
-    return Array.from(byStudent.values()).sort((a, b) => b.score - a.score);
-  }, [rawScores, lbPeriod, lbDiff, currentMonthKey]);
 
-  const myBestAllTime = useMemo(() => {
-    return rawScores
-      .filter((s) => s.studentId === studentNis && s.period === 'alltime')
-      .reduce((max, s) => Math.max(max, s.score), 0);
-  }, [rawScores, studentNis]);
+    // Aggregate across Mudah + Sedang + Sulit per student
+    const agg = new Map<
+      string,
+      {
+        studentId: string;
+        studentName: string;
+        mudah: number;
+        sedang: number;
+        sulit: number;
+        correctCount: number;
+        maxCombo: number;
+      }
+    >();
+
+    for (const entry of filtered) {
+      let row = agg.get(entry.studentId);
+      if (!row) {
+        row = {
+          studentId: entry.studentId,
+          studentName: entry.studentName,
+          mudah: 0,
+          sedang: 0,
+          sulit: 0,
+          correctCount: 0,
+          maxCombo: 0,
+        };
+        agg.set(entry.studentId, row);
+      }
+      if (entry.difficulty === 'mudah' && entry.score > row.mudah) row.mudah = entry.score;
+      if (entry.difficulty === 'sedang' && entry.score > row.sedang) row.sedang = entry.score;
+      if (entry.difficulty === 'sulit' && entry.score > row.sulit) row.sulit = entry.score;
+      row.correctCount += entry.correctCount || 0;
+      row.maxCombo = Math.max(row.maxCombo, entry.maxCombo || 0);
+    }
+
+    return Array.from(agg.values())
+      .map((r) => ({
+        studentId: r.studentId,
+        studentName: r.studentName,
+        totalScore: r.mudah + r.sedang + r.sulit,
+        correctCount: r.correctCount,
+        maxCombo: r.maxCombo,
+        breakdown: { mudah: r.mudah, sedang: r.sedang, sulit: r.sulit },
+      }))
+      .sort((a, b) => b.totalScore - a.totalScore);
+  }, [rawScores, lbPeriod, lbDiff, currentMonthKey]);
 
   const handleSaveCharacter = async () => {
     if (!studentNis) return;
@@ -235,6 +312,11 @@ export default function StudentGameHub() {
     }
   };
 
+  const startGameWithDifficulty = (diff: GameDifficulty) => {
+    setShowDifficultyModal(false);
+    navigate(`/santri/game/lari-islami?difficulty=${diff}`);
+  };
+
   return (
     <div className="min-h-screen bg-[#F8FAFC] pb-8">
       {/* Hero Header */}
@@ -246,13 +328,13 @@ export default function StudentGameHub() {
               Portal Game Santri
             </h1>
             <p className="text-purple-200 text-xs mt-1">
-              Belajar PAI sambil bermain 3D, kustom karakter, & raih juara kelas!
+              Belajar PAI sambil bermain 3D & raih peringkat kelas!
             </p>
           </div>
           <div className="bg-white/15 border border-white/20 rounded-2xl px-3 py-1.5 text-right shrink-0">
-            <p className="text-[9px] font-bold uppercase text-amber-200">Best Skor</p>
+            <p className="text-[9px] font-bold uppercase text-amber-200">Total High Skor</p>
             <p className="text-base font-black text-white tabular-nums">
-              {myBestAllTime.toLocaleString('id-ID')}
+              {myTotalGameHighScore.toLocaleString('id-ID')}
             </p>
           </div>
         </div>
@@ -286,135 +368,51 @@ export default function StudentGameHub() {
           })}
         </div>
 
-        {/* TAB 1: GAMES LIST */}
+        {/* TAB 1: SIMPLIFIED GAME SELECTION */}
         {activeTab === 'games' && (
-          <div className="space-y-4">
-            {/* Featured Game 1 Card */}
-            <div className="bg-white rounded-3xl overflow-hidden shadow-lg shadow-purple-900/5 border border-purple-100">
-              <div className="bg-gradient-to-br from-[#312E81] via-[#4C1D95] to-[#6D28D9] p-5 text-white relative overflow-hidden">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 relative z-10">
-                  <div className="space-y-2 max-w-lg">
-                    <span className="inline-flex items-center gap-1 text-[10px] font-black uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-amber-400/20 text-amber-200 border border-amber-300/30">
-                      <Sparkles className="w-3 h-3" /> Game 3D • Endless Highscore
-                    </span>
-                    <h2 className="text-xl sm:text-2xl font-black leading-tight">
-                      Lari Pintar Islami 3D
-                    </h2>
-                    <p className="text-xs text-purple-100 leading-relaxed">
-                      Geser kiri & kanan untuk menerobos gerbang jawaban PAI yang benar! Koleksi
-                      booster 3D dan pecahkan rekor kelasmu. Tersedia{' '}
-                      <strong>{ISLAMIC_QUIZ_BANK.length} soal</strong> SD 1–SMP 3.
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setActiveTab('character')}
-                    className="self-start sm:self-center text-[11px] font-extrabold bg-white/15 hover:bg-white/25 border border-white/25 px-3 py-1.5 rounded-xl transition cursor-pointer shrink-0"
-                  >
-                    Ubah Karakter 3D →
-                  </button>
-                </div>
+          <div className="space-y-3.5">
+            {/* Simple Featured Game Card: Name, Short Desc, Start Button */}
+            <div className="bg-white rounded-3xl p-5 shadow-md border border-purple-100 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div className="space-y-1.5 min-w-0">
+                <h2 className="text-lg sm:text-xl font-black text-slate-900">
+                  Lari Pintar Islami 3D
+                </h2>
+                <p className="text-xs sm:text-sm text-slate-500 leading-relaxed">
+                  Lari di lingkungan perumahan 3D, geser kiri/kanan untuk memilih jawaban PAI
+                  SD–SMP yang benar, dan kumpulkan booster untuk cetak rekor tertinggi!
+                </p>
               </div>
-
-              <div className="p-4 sm:p-5 space-y-4">
-                {/* Difficulty Picker */}
-                <div>
-                  <p className="text-xs font-extrabold text-slate-700 mb-2">
-                    Pilih Tingkat Kesulitan:
-                  </p>
-                  <div className="grid grid-cols-3 gap-2">
-                    {(['mudah', 'sedang', 'sulit'] as GameDifficulty[]).map((d) => {
-                      const meta = DIFFICULTY_META[d];
-                      const selected = difficulty === d;
-                      return (
-                        <button
-                          key={d}
-                          type="button"
-                          onClick={() => setDifficulty(d)}
-                          className={`p-2.5 rounded-2xl border-2 text-left transition-all cursor-pointer ${
-                            selected
-                              ? 'border-[#5A29D6] bg-purple-50/70 shadow-xs'
-                              : 'border-slate-100 bg-slate-50/60 hover:border-purple-200'
-                          }`}
-                        >
-                          <div className="flex items-center justify-between gap-1">
-                            <span className="text-xs font-black text-slate-900">{meta.label}</span>
-                            <span className="text-[10px] font-black text-[#5A29D6]">
-                              {meta.multiplier}×
-                            </span>
-                          </div>
-                          <p className="text-[10px] font-semibold text-slate-500 mt-0.5">
-                            {meta.grade}
-                          </p>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-
-                {/* Booster Legend */}
-                <div className="bg-slate-50 rounded-2xl p-3 border border-slate-100">
-                  <p className="text-[10px] font-extrabold uppercase tracking-wider text-slate-400 mb-1.5">
-                    Item Booster di Lintasan
-                  </p>
-                  <div className="flex flex-wrap gap-1.5">
-                    {[
-                      '❤️ +1 Nyawa',
-                      '🐢 Slow Speed',
-                      '⚡ 2× Poin',
-                      '🛡️ Perisai',
-                      '🧲 Magnet Bintang',
-                    ].map((b) => (
-                      <span
-                        key={b}
-                        className="text-[11px] font-bold bg-white border border-slate-200 px-2.5 py-1 rounded-xl text-slate-700"
-                      >
-                        {b}
-                      </span>
-                    ))}
-                  </div>
-                </div>
-
-                {/* Play CTA */}
-                <button
-                  type="button"
-                  onClick={() => navigate(`/santri/game/lari-islami?difficulty=${difficulty}`)}
-                  className="w-full py-3.5 rounded-2xl bg-gradient-to-r from-[#5A29D6] to-[#7C3AED] hover:opacity-95 text-white font-black text-sm shadow-lg shadow-purple-500/25 active:scale-[0.98] transition-all flex items-center justify-center gap-2 cursor-pointer"
-                >
-                  <Play className="w-5 h-5" />
-                  Main Sekarang ({DIFFICULTY_META[difficulty].label})
-                </button>
-              </div>
+              <button
+                type="button"
+                onClick={() => setShowDifficultyModal(true)}
+                className="sm:w-auto w-full px-6 py-3.5 rounded-2xl bg-gradient-to-r from-[#5A29D6] to-[#7C3AED] hover:opacity-95 text-white font-black text-sm shadow-lg shadow-purple-500/25 active:scale-[0.98] transition-all flex items-center justify-center gap-2 shrink-0 cursor-pointer"
+              >
+                <Play className="w-4 h-4" />
+                Mulai
+              </button>
             </div>
 
-            {/* Future Game Slots (Modular Hub) */}
+            {/* Future Game Slots */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               {[
                 {
                   title: 'Tebak Tajwid Cepat',
-                  desc: 'Latih ketepatan hukum Nun Mati, Mim Mati, dan Mad dalam 60 detik.',
-                  emoji: '📖',
+                  desc: 'Latih hukum Nun Mati, Mim Mati, dan Mad dalam tantangan waktu.',
                 },
                 {
                   title: 'Susun Ayat Juz Amma',
-                  desc: 'Urutkan potongan ayat surat pendek untuk melatih hafalan harian.',
-                  emoji: '🧩',
+                  desc: 'Urutkan potongan ayat surat pendek untuk melatih hafalan.',
                 },
               ].map((g) => (
                 <div
                   key={g.title}
-                  className="bg-white/80 rounded-2xl p-4 border border-dashed border-slate-200 flex items-start gap-3 opacity-80"
+                  className="bg-white/80 rounded-2xl p-4 border border-dashed border-slate-200 space-y-1 opacity-75"
                 >
-                  <div className="w-11 h-11 rounded-2xl bg-slate-100 flex items-center justify-center text-xl shrink-0">
-                    {g.emoji}
-                  </div>
-                  <div className="min-w-0">
-                    <span className="text-[9px] font-black uppercase tracking-wider px-2 py-0.5 rounded-full bg-slate-100 text-slate-500">
-                      Segera Hadir
-                    </span>
-                    <h3 className="text-sm font-black text-slate-800 mt-1">{g.title}</h3>
-                    <p className="text-[11px] text-slate-500 mt-0.5 leading-snug">{g.desc}</p>
-                  </div>
+                  <span className="text-[9px] font-black uppercase tracking-wider px-2 py-0.5 rounded-full bg-slate-100 text-slate-500">
+                    Segera Hadir
+                  </span>
+                  <h3 className="text-sm font-black text-slate-800">{g.title}</h3>
+                  <p className="text-xs text-slate-500 leading-snug">{g.desc}</p>
                 </div>
               ))}
             </div>
@@ -431,7 +429,6 @@ export default function StudentGameHub() {
               </p>
             </div>
 
-            {/* Gender / Model */}
             <div className="space-y-2">
               <label className="text-xs font-extrabold text-slate-700 block">Model Karakter</label>
               <div className="grid grid-cols-2 gap-2">
@@ -455,7 +452,6 @@ export default function StudentGameHub() {
               </div>
             </div>
 
-            {/* Skin Color */}
             <div className="space-y-2">
               <label className="text-xs font-extrabold text-slate-700 block">Warna Kulit</label>
               <div className="flex items-center gap-2.5 flex-wrap">
@@ -476,7 +472,6 @@ export default function StudentGameHub() {
               </div>
             </div>
 
-            {/* Outfit Color */}
             <div className="space-y-2">
               <label className="text-xs font-extrabold text-slate-700 block">
                 Warna {charConfig.gender === 'putra' ? 'Baju Koko' : 'Gamis'}
@@ -499,7 +494,6 @@ export default function StudentGameHub() {
               </div>
             </div>
 
-            {/* Headwear Color */}
             <div className="space-y-2">
               <label className="text-xs font-extrabold text-slate-700 block">
                 Warna {charConfig.gender === 'putra' ? 'Peci' : 'Hijab'}
@@ -522,7 +516,6 @@ export default function StudentGameHub() {
               </div>
             </div>
 
-            {/* Accessory */}
             <div className="space-y-2">
               <label className="text-xs font-extrabold text-slate-700 block">Aksesori</label>
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
@@ -543,7 +536,6 @@ export default function StudentGameHub() {
               </div>
             </div>
 
-            {/* Save Button */}
             <div className="flex items-center gap-3 pt-1">
               <button
                 type="button"
@@ -564,7 +556,7 @@ export default function StudentGameHub() {
           </div>
         )}
 
-        {/* TAB 3: PER-CLASS LEADERBOARD (MONTHLY + ALL-TIME) */}
+        {/* TAB 3: PER-CLASS LEADERBOARD (MONTHLY + ALL-TIME, SUM ACROSS DIFFICULTIES) */}
         {activeTab === 'leaderboard' && (
           <div className="bg-white rounded-3xl p-4 sm:p-5 shadow-md border border-purple-100 space-y-4">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -575,12 +567,14 @@ export default function StudentGameHub() {
                 </h2>
                 <p className="text-[11px] text-slate-500">
                   {lbPeriod === 'monthly'
-                    ? `Peringkat bulan ${getMonthLabel(currentMonthKey)} (reset tiap bulan)`
-                    : 'Peringkat skor tertinggi sepanjang masa'}
+                    ? `Peringkat bulan ${getMonthLabel(currentMonthKey)} • `
+                    : 'Peringkat sepanjang masa • '}
+                  {lbDiff === 'all'
+                    ? 'Total akumulasi Mudah + Sedang + Sulit'
+                    : `Mode ${DIFFICULTY_META[lbDiff].label}`}
                 </p>
               </div>
 
-              {/* Monthly vs All-Time Toggle */}
               <div className="inline-flex bg-slate-100 p-1 rounded-xl self-start">
                 <button
                   type="button"
@@ -607,11 +601,10 @@ export default function StudentGameHub() {
               </div>
             </div>
 
-            {/* Difficulty Filter */}
             <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-1">
               {(
                 [
-                  { id: 'all', label: 'Semua Mode' },
+                  { id: 'all', label: 'Total Game' },
                   { id: 'mudah', label: 'Mudah' },
                   { id: 'sedang', label: 'Sedang' },
                   { id: 'sulit', label: 'Sulit' },
@@ -639,27 +632,29 @@ export default function StudentGameHub() {
             ) : leaderboard.length === 0 ? (
               <div className="py-10 text-center space-y-2">
                 <p className="text-3xl">🏆</p>
-                <p className="text-sm font-black text-slate-700">Belum ada skor di papan peringkat</p>
+                <p className="text-sm font-black text-slate-700">
+                  Belum ada skor di papan peringkat
+                </p>
                 <p className="text-xs text-slate-500">
                   Jadilah santri pertama di kelas {className || 'ini'} yang mencetak rekor!
                 </p>
                 <button
                   type="button"
-                  onClick={() => navigate(`/santri/game/lari-islami?difficulty=${difficulty}`)}
+                  onClick={() => setShowDifficultyModal(true)}
                   className="mt-2 inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#5A29D6] text-white text-xs font-black cursor-pointer"
                 >
-                  <Play className="w-3.5 h-3.5" /> Main Sekarang
+                  <Play className="w-3.5 h-3.5" /> Mulai Main
                 </button>
               </div>
             ) : (
               <div className="space-y-2">
                 {leaderboard.map((entry, idx) => {
                   const isMe = entry.studentId === studentNis;
-                  const medal = idx === 0 ? '🥇' : idx === 1 ? '🥈' : idx === 2 ? '🥉' : `#${idx + 1}`;
-                  const meta = DIFFICULTY_META[entry.difficulty];
+                  const medal =
+                    idx === 0 ? '🥇' : idx === 1 ? '🥈' : idx === 2 ? '🥉' : `#${idx + 1}`;
                   return (
                     <div
-                      key={entry.id}
+                      key={entry.studentId}
                       className={`flex items-center justify-between gap-3 p-3 rounded-2xl border transition ${
                         isMe
                           ? 'bg-purple-50/90 border-purple-300 shadow-xs'
@@ -687,22 +682,35 @@ export default function StudentGameHub() {
                               <span className="text-[10px] font-black text-[#5A29D6]">(Kamu)</span>
                             )}
                           </p>
-                          <div className="flex items-center gap-1.5 mt-0.5">
-                            <span
-                              className={`text-[9px] font-black px-1.5 py-0.2 rounded-full border ${meta.badgeClass}`}
-                            >
-                              {meta.label}
-                            </span>
-                            <span className="text-[10px] text-slate-500 font-semibold">
+                          {entry.breakdown ? (
+                            <div className="flex items-center gap-1.5 flex-wrap mt-0.5 text-[10px] font-bold text-slate-500">
+                              {entry.breakdown.mudah > 0 && (
+                                <span className="text-emerald-700">
+                                  Mudah: {entry.breakdown.mudah.toLocaleString('id-ID')}
+                                </span>
+                              )}
+                              {entry.breakdown.sedang > 0 && (
+                                <span className="text-amber-700">
+                                  Sedang: {entry.breakdown.sedang.toLocaleString('id-ID')}
+                                </span>
+                              )}
+                              {entry.breakdown.sulit > 0 && (
+                                <span className="text-rose-700">
+                                  Sulit: {entry.breakdown.sulit.toLocaleString('id-ID')}
+                                </span>
+                              )}
+                            </div>
+                          ) : (
+                            <p className="text-[10px] text-slate-500 font-semibold mt-0.5">
                               {entry.correctCount} benar • Combo ×{entry.maxCombo}
-                            </span>
-                          </div>
+                            </p>
+                          )}
                         </div>
                       </div>
 
                       <div className="text-right shrink-0">
                         <p className="text-sm sm:text-base font-black text-[#5A29D6] tabular-nums">
-                          {entry.score.toLocaleString('id-ID')}
+                          {entry.totalScore.toLocaleString('id-ID')}
                         </p>
                         <p className="text-[9px] font-bold uppercase text-slate-400">poin</p>
                       </div>
@@ -714,6 +722,68 @@ export default function StudentGameHub() {
           </div>
         )}
       </div>
+
+      {/* Modal Pilihan Tingkat Kesulitan (muncul setelah klik tombol Mulai) */}
+      {showDifficultyModal && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={() => setShowDifficultyModal(false)}
+        >
+          <div
+            className="bg-white rounded-3xl p-5 w-full max-w-sm shadow-2xl space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between">
+              <div>
+                <h3 className="text-lg font-black text-slate-900">Pilih Tingkat Kesulitan</h3>
+                <p className="text-xs text-slate-500">
+                  Skor terbaik tiap mode dijumlahkan ke Total High Skor!
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowDifficultyModal(false)}
+                className="w-8 h-8 rounded-xl bg-slate-100 text-slate-500 flex items-center justify-center cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="space-y-2.5">
+              {(['mudah', 'sedang', 'sulit'] as GameDifficulty[]).map((d) => {
+                const meta = DIFFICULTY_META[d];
+                const best = myDifficultyBests[d];
+                return (
+                  <button
+                    key={d}
+                    type="button"
+                    onClick={() => startGameWithDifficulty(d)}
+                    className="w-full p-3.5 rounded-2xl border-2 border-slate-100 hover:border-[#5A29D6] hover:bg-purple-50/50 transition text-left flex items-center justify-between gap-3 cursor-pointer active:scale-[0.98]"
+                  >
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <span className="text-sm font-black text-slate-900">{meta.label}</span>
+                        <span
+                          className={`text-[10px] font-black px-2 py-0.5 rounded-full border ${meta.badgeClass}`}
+                        >
+                          {meta.multiplier}× Poin
+                        </span>
+                      </div>
+                      <p className="text-xs text-slate-500 mt-0.5">{meta.grade}</p>
+                    </div>
+                    <div className="text-right shrink-0">
+                      <p className="text-[10px] font-bold text-slate-400">High Skor</p>
+                      <p className="text-sm font-black text-[#5A29D6] tabular-nums">
+                        {best.toLocaleString('id-ID')}
+                      </p>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

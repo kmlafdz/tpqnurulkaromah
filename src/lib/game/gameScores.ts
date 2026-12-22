@@ -271,3 +271,91 @@ export function playGameSfx(
       break;
   }
 }
+
+/**
+ * Cheerful, lightweight WebAudio BGM loop (zero external MP3 assets).
+ * Automatically respects mute & pause state.
+ */
+export class GameBgmPlayer {
+  private timerId: number | null = null;
+  private step = 0;
+  private running = false;
+  private muted = false;
+
+  // Upbeat pentatonic melody (Hz) + warm bassline
+  private readonly melody = [
+    523.25, 659.25, 783.99, 659.25,
+    880.0, 783.99, 659.25, 587.33,
+    523.25, 587.33, 659.25, 783.99,
+    659.25, 587.33, 523.25, 0,
+    659.25, 783.99, 880.0, 1046.5,
+    880.0, 783.99, 659.25, 783.99,
+    587.33, 659.25, 783.99, 659.25,
+    523.25, 0, 523.25, 0,
+  ];
+  private readonly bass = [
+    130.81, 0, 196.0, 0,
+    174.61, 0, 196.0, 0,
+    130.81, 0, 164.81, 0,
+    196.0, 0, 130.81, 0,
+  ];
+
+  start(muted: boolean) {
+    this.muted = muted;
+    if (this.running) return;
+    this.running = true;
+    this.tick();
+    this.timerId = window.setInterval(() => this.tick(), 210);
+  }
+
+  setMuted(muted: boolean) {
+    this.muted = muted;
+  }
+
+  stop() {
+    this.running = false;
+    if (this.timerId !== null) {
+      window.clearInterval(this.timerId);
+      this.timerId = null;
+    }
+  }
+
+  private tick() {
+    if (!this.running || this.muted) return;
+    const ctx = getAudioCtx();
+    if (!ctx || ctx.state !== 'running') return;
+
+    const now = ctx.currentTime;
+    const mFreq = this.melody[this.step % this.melody.length];
+    const bFreq = this.bass[this.step % this.bass.length];
+    this.step += 1;
+
+    if (mFreq > 0) {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(mFreq, now);
+      gain.gain.setValueAtTime(0.001, now);
+      gain.gain.linearRampToValueAtTime(0.038, now + 0.018);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.19);
+    }
+
+    if (bFreq > 0) {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(bFreq, now);
+      gain.gain.setValueAtTime(0.001, now);
+      gain.gain.linearRampToValueAtTime(0.045, now + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.28);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.29);
+    }
+  }
+}
