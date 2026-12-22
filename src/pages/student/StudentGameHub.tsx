@@ -133,22 +133,33 @@ function Character3DPreview({
   return (
     <div
       ref={containerRef}
+      onTouchStart={(e) => e.stopPropagation()}
+      onTouchMove={(e) => e.stopPropagation()}
+      onTouchEnd={(e) => e.stopPropagation()}
       onPointerDown={(e) => {
+        e.stopPropagation();
+        (e.currentTarget as HTMLDivElement).setPointerCapture?.(e.pointerId);
         dragRef.current = { active: true, lastX: e.clientX };
       }}
       onPointerMove={(e) => {
         if (!dragRef.current.active) return;
+        e.stopPropagation();
         const dx = e.clientX - dragRef.current.lastX;
         dragRef.current.lastX = e.clientX;
         manualRotYRef.current += dx * 0.015;
       }}
-      onPointerUp={() => {
+      onPointerUp={(e) => {
+        e.stopPropagation();
+        dragRef.current.active = false;
+      }}
+      onPointerCancel={(e) => {
+        e.stopPropagation();
         dragRef.current.active = false;
       }}
       onPointerLeave={() => {
         dragRef.current.active = false;
       }}
-      className={`w-full ${heightClass} cursor-grab active:cursor-grabbing touch-pan-y`}
+      className={`w-full ${heightClass} cursor-grab active:cursor-grabbing touch-none select-none`}
     />
   );
 }
@@ -347,7 +358,7 @@ export default function StudentGameHub() {
         <div className="bg-white rounded-2xl p-1.5 shadow-md border border-purple-100 grid grid-cols-3 gap-1">
           {[
             { id: 'games' as HubTab, label: 'Main Game', icon: Gamepad2 },
-            { id: 'character' as HubTab, label: 'Karakter 3D', icon: User },
+            { id: 'character' as HubTab, label: 'Karakter', icon: User },
             { id: 'leaderboard' as HubTab, label: 'Leaderboard', icon: Award },
           ].map((t) => {
             const Icon = t.icon;
@@ -577,7 +588,7 @@ export default function StudentGameHub() {
                 ) : (
                   <Save className="w-4 h-4" />
                 )}
-                {savedNotice ? 'Karakter Tersimpan!' : 'Simpan Karakter 3D'}
+                {savedNotice ? 'Karakter Tersimpan!' : 'Simpan Karakter'}
               </button>
             </div>
           </div>
