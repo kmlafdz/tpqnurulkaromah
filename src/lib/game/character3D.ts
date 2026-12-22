@@ -146,27 +146,60 @@ export function buildCharacter3D(rawConfig?: Partial<StudentCharacterConfig>): C
     buttonStrip.position.set(0, 1.24, 0.19);
     bodyRoot.add(buttonStrip);
   } else {
-    // Putri: upper torso + flared gamis skirt
-    const upperTorso = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.62, 0.56, 0.36)), outfitMat);
-    upperTorso.position.y = 1.18;
+    // Putri: slim inner torso + flared gamis skirt + seamless hijab shoulder/chest drape
+    const upperTorso = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.48, 0.48, 0.28)), outfitMat);
+    upperTorso.position.y = 1.15;
     upperTorso.castShadow = true;
     bodyRoot.add(upperTorso);
 
     const skirt = new THREE.Mesh(
-      trackGeo(new THREE.CylinderGeometry(0.28, 0.46, 0.72, 16)),
+      trackGeo(new THREE.CylinderGeometry(0.28, 0.47, 0.78, 20)),
       outfitMat
     );
-    skirt.position.y = 0.64;
+    skirt.position.y = 0.62;
     skirt.castShadow = true;
     bodyRoot.add(skirt);
 
-    // Decorative belt
+    // Decorative waist belt
     const belt = new THREE.Mesh(
-      trackGeo(new THREE.CylinderGeometry(0.31, 0.31, 0.08, 16)),
+      trackGeo(new THREE.CylinderGeometry(0.305, 0.315, 0.075, 20)),
       accentGoldMat
     );
-    belt.position.y = 0.96;
+    belt.position.y = 0.99;
     bodyRoot.add(belt);
+
+    // Hijab neck & chest/shoulder drape anchored to bodyRoot so torso never clips through
+    const hijabNeck = new THREE.Mesh(
+      trackGeo(new THREE.CylinderGeometry(0.22, 0.3, 0.22, 18)),
+      headwearMat
+    );
+    hijabNeck.position.set(0, 1.54, -0.01);
+    hijabNeck.castShadow = true;
+    bodyRoot.add(hijabNeck);
+
+    const hijabChestDrape = new THREE.Mesh(
+      trackGeo(new THREE.CylinderGeometry(0.3, 0.43, 0.44, 20)),
+      headwearMat
+    );
+    hijabChestDrape.position.set(0, 1.24, -0.01);
+    hijabChestDrape.scale.set(1.02, 1, 0.78);
+    hijabChestDrape.castShadow = true;
+    bodyRoot.add(hijabChestDrape);
+
+    // Rounded back hijab cape
+    const hijabBackCape = new THREE.Mesh(
+      trackGeo(new THREE.SphereGeometry(0.34, 18, 14)),
+      headwearMat
+    );
+    hijabBackCape.position.set(0, 1.32, -0.14);
+    hijabBackCape.scale.set(1.05, 1.15, 0.65);
+    hijabBackCape.castShadow = true;
+    bodyRoot.add(hijabBackCape);
+
+    // Gold hijab brooch pin cleanly on the front surface
+    const pin = new THREE.Mesh(trackGeo(new THREE.SphereGeometry(0.036, 10, 10)), accentGoldMat);
+    pin.position.set(0, 1.37, 0.295);
+    bodyRoot.add(pin);
   }
 
   // ── HEAD & FACE ──────────────────────────────────────────────────────────
@@ -174,45 +207,46 @@ export function buildCharacter3D(rawConfig?: Partial<StudentCharacterConfig>): C
   headGroup.position.set(0, 1.78, 0);
   bodyRoot.add(headGroup);
 
-  const headMesh = new THREE.Mesh(trackGeo(new THREE.SphereGeometry(0.33, 20, 18)), skinMat);
+  const headRadius = cfg.gender === 'putri' ? 0.3 : 0.33;
+  const headMesh = new THREE.Mesh(trackGeo(new THREE.SphereGeometry(headRadius, 20, 18)), skinMat);
   headMesh.castShadow = true;
   headGroup.add(headMesh);
 
-  // Eyes (facing -Z in runner? No: character faces +Z in local space; in runner we rotate group.rotation.y = Math.PI so back faces camera, or in preview face faces camera!)
   // Convention: character faces +Z locally.
-  const leftEye = new THREE.Mesh(trackGeo(new THREE.SphereGeometry(0.045, 10, 10)), eyeMat);
-  leftEye.position.set(-0.11, 0.03, 0.29);
+  const faceZ = cfg.gender === 'putri' ? 0.265 : 0.29;
+  const leftEye = new THREE.Mesh(trackGeo(new THREE.SphereGeometry(0.042, 10, 10)), eyeMat);
+  leftEye.position.set(-0.105, 0.03, faceZ);
   headGroup.add(leftEye);
 
-  const rightEye = new THREE.Mesh(trackGeo(new THREE.SphereGeometry(0.045, 10, 10)), eyeMat);
-  rightEye.position.set(0.11, 0.03, 0.29);
+  const rightEye = new THREE.Mesh(trackGeo(new THREE.SphereGeometry(0.042, 10, 10)), eyeMat);
+  rightEye.position.set(0.105, 0.03, faceZ);
   headGroup.add(rightEye);
 
-  const lShine = new THREE.Mesh(trackGeo(new THREE.SphereGeometry(0.016, 8, 8)), eyeShineMat);
-  lShine.position.set(-0.095, 0.045, 0.325);
+  const lShine = new THREE.Mesh(trackGeo(new THREE.SphereGeometry(0.015, 8, 8)), eyeShineMat);
+  lShine.position.set(-0.09, 0.045, faceZ + 0.033);
   headGroup.add(lShine);
 
-  const rShine = new THREE.Mesh(trackGeo(new THREE.SphereGeometry(0.016, 8, 8)), eyeShineMat);
-  rShine.position.set(0.125, 0.045, 0.325);
+  const rShine = new THREE.Mesh(trackGeo(new THREE.SphereGeometry(0.015, 8, 8)), eyeShineMat);
+  rShine.position.set(0.12, 0.045, faceZ + 0.033);
   headGroup.add(rShine);
 
   // Cheeks
-  const lBlush = new THREE.Mesh(trackGeo(new THREE.CircleGeometry(0.045, 10)), blushMat);
-  lBlush.position.set(-0.18, -0.04, 0.295);
+  const lBlush = new THREE.Mesh(trackGeo(new THREE.CircleGeometry(0.042, 10)), blushMat);
+  lBlush.position.set(-0.17, -0.04, faceZ + 0.002);
   lBlush.rotation.y = -0.35;
   headGroup.add(lBlush);
 
-  const rBlush = new THREE.Mesh(trackGeo(new THREE.CircleGeometry(0.045, 10)), blushMat);
-  rBlush.position.set(0.18, -0.04, 0.295);
+  const rBlush = new THREE.Mesh(trackGeo(new THREE.CircleGeometry(0.042, 10)), blushMat);
+  rBlush.position.set(0.17, -0.04, faceZ + 0.002);
   rBlush.rotation.y = 0.35;
   headGroup.add(rBlush);
 
   // Smile
   const smile = new THREE.Mesh(
-    trackGeo(new THREE.TorusGeometry(0.06, 0.014, 8, 12, Math.PI)),
+    trackGeo(new THREE.TorusGeometry(0.056, 0.013, 8, 12, Math.PI)),
     eyeMat
   );
-  smile.position.set(0, -0.07, 0.305);
+  smile.position.set(0, -0.068, faceZ + 0.012);
   smile.rotation.z = Math.PI;
   headGroup.add(smile);
 
@@ -245,34 +279,30 @@ export function buildCharacter3D(rawConfig?: Partial<StudentCharacterConfig>): C
     peciBand.scale.set(0.95, 1, 1.12);
     headGroup.add(peciBand);
   } else {
-    // Hijab hood wrapping back/top/sides of head + shoulder drape
+    // Hijab hood cleanly enclosing top, sides & back of head with crisp face frame
     const hijabDome = new THREE.Mesh(
-      trackGeo(new THREE.SphereGeometry(0.365, 20, 18)),
+      trackGeo(new THREE.SphereGeometry(0.355, 22, 18)),
       headwearMat
     );
-    hijabDome.position.set(0, 0.02, -0.05);
+    hijabDome.position.set(0, 0.025, -0.065);
+    hijabDome.scale.set(1.03, 1.04, 1.0);
     hijabDome.castShadow = true;
     headGroup.add(hijabDome);
 
-    // Shoulder hijab drape
-    const hijabDrape = new THREE.Mesh(
-      trackGeo(new THREE.ConeGeometry(0.45, 0.56, 18)),
+    // Clean hijab rim/pet framing the face without clipping cheeks or forehead
+    const hijabRim = new THREE.Mesh(
+      trackGeo(new THREE.TorusGeometry(0.285, 0.055, 12, 24)),
       headwearMat
     );
-    hijabDrape.position.set(0, -0.34, -0.02);
-    hijabDrape.castShadow = true;
-    headGroup.add(hijabDrape);
-
-    // Small gold hijab pin
-    const pin = new THREE.Mesh(trackGeo(new THREE.SphereGeometry(0.032, 10, 10)), accentGoldMat);
-    pin.position.set(0, -0.22, 0.28);
-    headGroup.add(pin);
+    hijabRim.position.set(0, 0.01, 0.145);
+    hijabRim.scale.set(0.96, 1.02, 0.85);
+    headGroup.add(hijabRim);
   }
 
   // ── ARMS ─────────────────────────────────────────────────────────────────
   const makeArm = (side: -1 | 1) => {
     const pivot = new THREE.Group();
-    pivot.position.set(side * 0.44, 1.38, 0);
+    pivot.position.set(side * (cfg.gender === 'putri' ? 0.47 : 0.44), cfg.gender === 'putri' ? 1.32 : 1.38, 0);
 
     const sleeve = new THREE.Mesh(
       trackGeo(new THREE.CylinderGeometry(0.1, 0.095, 0.48, 12)),
@@ -410,7 +440,7 @@ export function buildCharacter3D(rawConfig?: Partial<StudentCharacterConfig>): C
 
     if (opts.mode === 'run') {
       const swing = Math.sin(phase);
-      const legAmp = cfg.gender === 'putri' ? 0.55 : 0.85;
+      const legAmp = cfg.gender === 'putri' ? 0.42 : 0.85;
       leftLeg.rotation.x = swing * legAmp;
       rightLeg.rotation.x = -swing * legAmp;
       leftArm.rotation.x = -swing * 0.85;
