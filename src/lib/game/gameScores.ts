@@ -359,3 +359,65 @@ export class GameBgmPlayer {
     }
   }
 }
+
+// ── Contextual Indonesian Voice-Over (Web Speech API, zero extra assets) ─────
+export type GameVoiceEvent =
+  | 'runner_correct'
+  | 'runner_wrong'
+  | 'runner_shield'
+  | 'runner_booster'
+  | 'susun_correct'
+  | 'susun_surah_done'
+  | 'susun_wrong'
+  | 'gameover';
+
+const VOICE_LINES: Record<GameVoiceEvent, string[]> = {
+  runner_correct: ['Yeay, benar!', 'Hebat, lanjutkan!', 'Masya Allah, tepat!', 'Keren sekali!'],
+  runner_wrong: ['Hm, coba lagi ya!', 'Ups, kurang tepat', 'Ayo fokus lagi!'],
+  runner_shield: ['Aman! Perisai melindungimu!'],
+  runner_booster: ['Asyik, dapat booster!', 'Mantap, kekuatan aktif!'],
+  susun_correct: ['Yeay, tepat!', 'Benar sekali!', 'Hebat, lanjut!'],
+  susun_surah_done: ['Yeay, berhasil! Surat selesai!', 'Masya Allah, hafalanmu keren!'],
+  susun_wrong: ['Hm, coba lagi ya!', 'Ups, urutannya belum pas'],
+  gameover: ['Permainan selesai, semangat terus belajarnya!'],
+};
+
+let lastVoiceAt = 0;
+
+export function stopGameVoice() {
+  if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+  try {
+    window.speechSynthesis.cancel();
+  } catch {}
+}
+
+export function speakGameVoice(event: GameVoiceEvent, muted: boolean) {
+  if (muted || typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+  const now = Date.now();
+  // Avoid overlapping rapid chatter on fast consecutive taps
+  if (event !== 'gameover' && event !== 'susun_surah_done' && now - lastVoiceAt < 650) {
+    return;
+  }
+  lastVoiceAt = now;
+
+  try {
+    const synth = window.speechSynthesis;
+    const pool = VOICE_LINES[event];
+    const text = pool[Math.floor(Math.random() * pool.length)];
+    synth.cancel();
+
+    const utter = new SpeechSynthesisUtterance(text);
+    utter.lang = 'id-ID';
+    utter.rate = 1.08;
+    utter.pitch = 1.15;
+    utter.volume = 0.95;
+
+    const voices = synth.getVoices();
+    const idVoice =
+      voices.find((v) => v.lang.toLowerCase().startsWith('id')) ||
+      voices.find((v) => v.lang.toLowerCase().includes('indones'));
+    if (idVoice) utter.voice = idVoice;
+
+    synth.speak(utter);
+  } catch {}
+}

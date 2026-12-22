@@ -21,6 +21,8 @@ import {
   GameBgmPlayer,
   loadStudentCharacter,
   playGameSfx,
+  speakGameVoice,
+  stopGameVoice,
   submitGameScore,
 } from '@/lib/game/gameScores';
 import {
@@ -83,6 +85,7 @@ export default function SusunAyatGame() {
   const [toast, setToast] = useState<{ text: string; tone: 'good' | 'bad' | 'info' } | null>(null);
 
   const [paused, setPaused] = useState(false);
+  const [confirmExit, setConfirmExit] = useState(false);
   const [muted, setMuted] = useState(false);
   const [isGameOver, setIsGameOver] = useState(false);
   const [saveResult, setSaveResult] = useState<{
@@ -118,24 +121,27 @@ export default function SusunAyatGame() {
     bgm.start(muted);
     return () => {
       bgm.stop();
+      stopGameVoice();
       if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
     };
   }, []);
 
   useEffect(() => {
     bgmRef.current?.setMuted(muted);
+    if (muted) stopGameVoice();
   }, [muted]);
 
   useEffect(() => {
-    if (paused || isGameOver) bgmRef.current?.stop();
+    if (paused || confirmExit || isGameOver) bgmRef.current?.stop();
     else bgmRef.current?.start(muted);
-  }, [paused, isGameOver, muted]);
+  }, [paused, confirmExit, isGameOver, muted]);
 
   const finishGame = useCallback(
     (finalScore: number, finalCorrect: number, finalMaxCombo: number) => {
       setIsGameOver(true);
       bgmRef.current?.stop();
       playGameSfx('gameover', muted);
+      speakGameVoice('gameover', muted);
 
       if (studentNis) {
         setSaveResult({
@@ -190,7 +196,7 @@ export default function SusunAyatGame() {
 
   // Countdown timer
   useEffect(() => {
-    if (paused || isGameOver || surahBanner) return;
+    if (paused || confirmExit || isGameOver || surahBanner) return;
     const id = window.setInterval(() => {
       if (freezeSec > 0) {
         setFreezeSec((f) => Math.max(0, f - 1));
@@ -219,6 +225,7 @@ export default function SusunAyatGame() {
     return () => window.clearInterval(id);
   }, [
     paused,
+    confirmExit,
     isGameOver,
     surahBanner,
     freezeSec,
@@ -280,12 +287,14 @@ export default function SusunAyatGame() {
         setScore(newScore);
         setSurahsCompleted(nextCompleted);
         playGameSfx('booster', muted);
+        speakGameVoice('susun_surah_done', muted);
         setSurahBanner(`Masya Allah! Surat ${surah.name} selesai (+${totalGained} poin)`);
         window.setTimeout(() => {
           loadNextSurah(nextCompleted);
         }, 1400);
       } else {
         setScore((s) => s + versePts);
+        speakGameVoice('susun_correct', muted);
         showToast(`Benar! +${versePts} Poin (Combo ×${nextCombo})`, 'good');
       }
     } else {
@@ -295,6 +304,7 @@ export default function SusunAyatGame() {
       setCombo(0);
       const nextLives = lives - 1;
       setLives(nextLives);
+      if (nextLives > 0) speakGameVoice('susun_wrong', muted);
       showToast(`Urutan belum tepat! Cari ayat ke-${expectedNumber}`, 'bad');
       if (nextLives <= 0) {
         finishGame(score, correctCount, maxCombo);
@@ -361,7 +371,10 @@ export default function SusunAyatGame() {
             <div className="flex items-center gap-1.5">
               <button
                 type="button"
-                onClick={() => navigate('/santri/game')}
+                onClick={() => {
+                  if (isGameOver) navigate('/santri/game');
+                  else setConfirmExit(true);
+                }}
                 className="w-9 h-9 rounded-xl bg-white/10 border border-white/15 flex items-center justify-center active:scale-95 cursor-pointer"
                 title="Kembali ke Portal Game"
               >
@@ -445,7 +458,9 @@ export default function SusunAyatGame() {
             </p>
             <h2 className="text-base sm:text-lg font-black leading-tight">
               Surat {surah.name}{' '}
-              <span className="font-serif text-amber-200 font-bold ml-1">({surah.arabicName})</span>
+              <span className="font-arabic text-2xl text-amber-200 font-bold ml-1">
+                ({surah.arabicName})
+              </span>
             </h2>
           </div>
           <div className="text-right shrink-0">
@@ -508,10 +523,10 @@ export default function SusunAyatGame() {
                   </span>
                   <p
                     dir="rtl"
-                    className="flex-1 text-right font-serif text-lg sm:text-xl leading-relaxed text-white"
+                    className="flex-1 text-right font-arabic text-2xl sm:text-3xl leading-[1.9] text-white"
                   >
                     {v.arabic}{' '}
-                    <span className="text-amber-300 text-base">۝{toArabicNumber(v.number)}</span>
+                    <span className="text-amber-300 text-xl">۝{toArabicNumber(v.number)}</span>
                   </p>
                 </motion.div>
               ))}
@@ -545,7 +560,7 @@ export default function SusunAyatGame() {
               >
                 <p
                   dir="rtl"
-                  className={`font-serif text-xl sm:text-2xl leading-loose ${
+                  className={`font-arabic text-2xl sm:text-3xl leading-[2] ${
                     isWrong || isHinted ? 'text-white' : 'text-slate-900'
                   }`}
                 >
@@ -621,10 +636,45 @@ export default function SusunAyatGame() {
               </button>
               <button
                 type="button"
-                onClick={() => navigate('/santri/game')}
+                onClick={() => {
+                  setPaused(false);
+                  setConfirmExit(true);
+                }}
                 className="w-full py-2.5 rounded-2xl bg-slate-100 text-slate-600 font-bold text-xs active:scale-95 cursor-pointer"
               >
                 Kembali ke Portal Game
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* EXIT CONFIRMATION MODAL */}
+      {confirmExit && !isGameOver && (
+        <div className="absolute inset-0 z-50 bg-slate-950/75 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white text-slate-900 rounded-3xl p-6 w-full max-w-xs text-center shadow-2xl space-y-4">
+            <h2 className="text-lg font-black">Keluar dari Permainan?</h2>
+            <p className="text-xs text-slate-500 leading-relaxed">
+              Skor saat ini ({score.toLocaleString('id-ID')} poin) tidak akan tersimpan jika kamu
+              keluar sekarang.
+            </p>
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => setConfirmExit(false)}
+                className="py-2.5 rounded-2xl bg-slate-100 text-slate-700 font-extrabold text-xs active:scale-95 cursor-pointer"
+              >
+                Lanjut Main
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  stopGameVoice();
+                  navigate('/santri/game');
+                }}
+                className="py-2.5 rounded-2xl bg-rose-600 text-white font-extrabold text-xs active:scale-95 cursor-pointer"
+              >
+                Ya, Keluar
               </button>
             </div>
           </div>

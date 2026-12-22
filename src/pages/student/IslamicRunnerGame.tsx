@@ -19,6 +19,8 @@ import {
   GameBgmPlayer,
   loadStudentCharacter,
   playGameSfx,
+  speakGameVoice,
+  stopGameVoice,
   submitGameScore,
 } from '@/lib/game/gameScores';
 import {
@@ -252,6 +254,7 @@ export default function IslamicRunnerGame() {
   const [charConfig, setCharConfig] = useState<StudentCharacterConfig>(DEFAULT_CHARACTER_CONFIG);
   const [readyToRun, setReadyToRun] = useState(false);
   const [paused, setPaused] = useState(false);
+  const [confirmExit, setConfirmExit] = useState(false);
   const [muted, setMuted] = useState(false);
   const [runKey, setRunKey] = useState(0);
   const [damageFlash, setDamageFlash] = useState(false);
@@ -291,16 +294,17 @@ export default function IslamicRunnerGame() {
   const feedbackTimeoutRef = useRef<number | null>(null);
 
   useEffect(() => {
-    pausedRef.current = paused;
+    pausedRef.current = paused || confirmExit;
     if (bgmRef.current) {
-      if (paused || hud.isGameOver) bgmRef.current.stop();
+      if (paused || confirmExit || hud.isGameOver) bgmRef.current.stop();
       else bgmRef.current.start(mutedRef.current);
     }
-  }, [paused, hud.isGameOver]);
+  }, [paused, confirmExit, hud.isGameOver]);
 
   useEffect(() => {
     mutedRef.current = muted;
     bgmRef.current?.setMuted(muted);
+    if (muted) stopGameVoice();
   }, [muted]);
 
   // Load student class & 3D character config
@@ -844,6 +848,7 @@ export default function IslamicRunnerGame() {
       isGameOver = true;
       bgm.stop();
       playGameSfx('gameover', mutedRef.current);
+      speakGameVoice('gameover', mutedRef.current);
       syncHud(null);
       if (studentNis) {
         setSaveResult({
@@ -1029,6 +1034,7 @@ export default function IslamicRunnerGame() {
             spawnBurst(new THREE.Vector3(playerX, 1.3, 0), 0xfacc15, 7);
           } else {
             playGameSfx('booster', mutedRef.current);
+            speakGameVoice('runner_booster', mutedRef.current);
             const spec = BOOSTER_SPECS.find((b) => b.kind === pk.kind)!;
             spawnBurst(new THREE.Vector3(playerX, 1.4, 0), spec.color, 14);
             if (pk.kind === 'life') {
@@ -1087,12 +1093,14 @@ export default function IslamicRunnerGame() {
             currentSpeed = Math.min(diffMeta.maxSpeed, currentSpeed + diffMeta.speedStep);
             celebrateTimer = 0.6;
             playGameSfx('correct', mutedRef.current);
+            speakGameVoice('runner_correct', mutedRef.current);
             spawnBurst(new THREE.Vector3(playerX, 1.6, 0), 0x10b981, 18);
             showFeedback(`Benar! +${gained} Poin (Combo ×${combo})`, 'good');
           } else if (hasShield) {
             hasShield = false;
             shakeTimer = 0.25;
             playGameSfx('shield', mutedRef.current);
+            speakGameVoice('runner_shield', mutedRef.current);
             spawnBurst(new THREE.Vector3(playerX, 1.4, 0), 0x22d3ee, 16);
             showFeedback(
               `🛡️ Perisai Menahan! Jawaban: ${wave.question.options[wave.question.correctIndex]}`,
@@ -1104,6 +1112,7 @@ export default function IslamicRunnerGame() {
             hurtTimer = 0.55;
             shakeTimer = 0.4;
             playGameSfx('wrong', mutedRef.current);
+            if (lives > 0) speakGameVoice('runner_wrong', mutedRef.current);
             spawnBurst(new THREE.Vector3(playerX, 1.4, 0), 0xf43f5e, 16);
             setDamageFlash(true);
             window.setTimeout(() => setDamageFlash(false), 320);
@@ -1164,6 +1173,7 @@ export default function IslamicRunnerGame() {
     return () => {
       cancelAnimationFrame(rafId);
       bgm.stop();
+      stopGameVoice();
       window.removeEventListener('resize', onResize);
       if (feedbackTimeoutRef.current) window.clearTimeout(feedbackTimeoutRef.current);
       gateWaves.forEach((w) => {
@@ -1218,7 +1228,10 @@ export default function IslamicRunnerGame() {
             <div className="flex items-center gap-1.5">
               <button
                 type="button"
-                onClick={() => navigate('/santri/game')}
+                onClick={() => {
+                  if (hud.isGameOver) navigate('/santri/game');
+                  else setConfirmExit(true);
+                }}
                 className="w-9 h-9 rounded-xl bg-slate-900/65 border border-white/15 text-white flex items-center justify-center backdrop-blur-md active:scale-95 cursor-pointer"
                 title="Keluar ke Portal Game"
               >
@@ -1409,10 +1422,45 @@ export default function IslamicRunnerGame() {
               </button>
               <button
                 type="button"
-                onClick={() => navigate('/santri/game')}
+                onClick={() => {
+                  setPaused(false);
+                  setConfirmExit(true);
+                }}
                 className="w-full py-2.5 rounded-2xl bg-slate-100 text-slate-600 font-bold text-xs active:scale-95 cursor-pointer"
               >
                 Kembali ke Portal Game
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Exit Confirmation Modal */}
+      {confirmExit && !hud.isGameOver && (
+        <div className="absolute inset-0 z-50 bg-slate-950/75 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl p-6 w-full max-w-xs text-center shadow-2xl space-y-4">
+            <h2 className="text-lg font-black text-slate-900">Keluar dari Permainan?</h2>
+            <p className="text-xs text-slate-500 leading-relaxed">
+              Skor saat ini ({hud.score.toLocaleString('id-ID')} poin) tidak akan tersimpan jika
+              kamu keluar sekarang.
+            </p>
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => setConfirmExit(false)}
+                className="py-2.5 rounded-2xl bg-slate-100 text-slate-700 font-extrabold text-xs active:scale-95 cursor-pointer"
+              >
+                Lanjut Main
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  stopGameVoice();
+                  navigate('/santri/game');
+                }}
+                className="py-2.5 rounded-2xl bg-rose-600 text-white font-extrabold text-xs active:scale-95 cursor-pointer"
+              >
+                Ya, Keluar
               </button>
             </div>
           </div>
