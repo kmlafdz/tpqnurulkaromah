@@ -5,7 +5,7 @@ import { auth } from '@/lib/firebase';
 
 export type UserRole = 'admin' | 'teacher' | 'parent' | 'student';
 
-export const MAX_LINKED_ACCOUNTS = 3;
+export const MAX_LINKED_ACCOUNTS = 5;
 
 export interface UserData {
   uid: string;
