@@ -152,18 +152,21 @@ export default function IDCard({ id, name, role, subText, photoUrl }: IDCardProp
       const frontDataUrl = frontCanvas.toDataURL('image/png');
       const backDataUrl = backCanvas.toDataURL('image/png');
 
-      // Standard CR80 Portrait dimensions (53.98mm x 85.6mm), 2 pages: Front + Back
+      // Standard CR80 Portrait dimensions (53.98mm x 85.6mm) with clean 5mm white margin around the card
       const cardW = 53.98;
       const cardH = 85.6;
+      const margin = 5;
+      const pageW = cardW + margin * 2;
+      const pageH = cardH + margin * 2;
       const pdf = new jsPDF({
         orientation: 'portrait',
         unit: 'mm',
-        format: [cardW, cardH],
+        format: [pageW, pageH],
       });
 
-      pdf.addImage(frontDataUrl, 'PNG', 0, 0, cardW, cardH, undefined, 'FAST');
-      pdf.addPage([cardW, cardH], 'portrait');
-      pdf.addImage(backDataUrl, 'PNG', 0, 0, cardW, cardH, undefined, 'FAST');
+      pdf.addImage(frontDataUrl, 'PNG', margin, margin, cardW, cardH, undefined, 'FAST');
+      pdf.addPage([pageW, pageH], 'portrait');
+      pdf.addImage(backDataUrl, 'PNG', margin, margin, cardW, cardH, undefined, 'FAST');
 
       const pdfBlob = pdf.output('blob');
       const safeName = (name || 'TPQ').replace(/[^a-zA-Z0-9_-]+/g, '_');
@@ -287,23 +290,11 @@ export default function IDCard({ id, name, role, subText, photoUrl }: IDCardProp
           backgroundSize: '44px 44px, 100% 100%',
           color: '#FFFFFF',
           textAlign: 'center',
-          padding: '12px 20px 64px',
+          padding: '20px 20px 64px',
           borderBottomLeftRadius: '50% 34px',
           borderBottomRightRadius: '50% 34px',
         }}
       >
-        {/* Lanyard slot */}
-        <div
-          style={{
-            width: '52px',
-            height: '11px',
-            margin: '0 auto 10px',
-            borderRadius: '999px',
-            backgroundColor: '#F1EEF9',
-            boxShadow: 'inset 0 1.5px 3px rgba(46, 16, 101, 0.35)',
-            border: '1px solid rgba(255, 255, 255, 0.45)',
-          }}
-        />
         {/* Logo Tanpa Background & Diperbesar */}
         <div
           style={{
@@ -572,22 +563,11 @@ export default function IDCard({ id, name, role, subText, photoUrl }: IDCardProp
           backgroundSize: '44px 44px, 100% 100%',
           color: '#FFFFFF',
           textAlign: 'center',
-          padding: '12px 20px 24px',
+          padding: '20px 20px 24px',
           borderBottomLeftRadius: '50% 18px',
           borderBottomRightRadius: '50% 18px',
         }}
       >
-        <div
-          style={{
-            width: '52px',
-            height: '11px',
-            margin: '0 auto 10px',
-            borderRadius: '999px',
-            backgroundColor: '#F1EEF9',
-            boxShadow: 'inset 0 1.5px 3px rgba(46, 16, 101, 0.35)',
-            border: '1px solid rgba(255, 255, 255, 0.45)',
-          }}
-        />
         <div
           style={{
             fontSize: '12px',
