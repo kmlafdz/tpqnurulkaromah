@@ -1,7 +1,7 @@
 {
-  "version": "1.0.3",
-  "versionCode": 10003,
+  "version": "1.0.4",
+  "versionCode": 10004,
   "apkUrl": "https://tpq-fcm-relay.kemzkun.workers.dev/download/TPQ.Nurul.Karomah.apk",
-  "releaseNotes": "Fitur baru: Akun khusus Santri (username unik, portal belajar, hafalan Juz 30, latihan soal, kartu QR & grup kelas), Chat pribadi Wali-Guru Kelas, peningkatan akurasi Absensi Wajah AI, serta desain baru ID Card sisi depan & belakang.",
+  "releaseNotes": "Fitur baru: Portal Game Santri 3D (Lari Pintar Islami 3D latar perumahan siang-malam, Susun Ayat Juz Amma font Lateef, & Petualangan Hijaiyah 3D dengan 168 audio makhraj asli + kustomisasi karakter 3D & Leaderboard per kelas), Bot moderasi Nurul, avatar profil di semua ruang chat, Guru hapus seluruh chat grup kelas, serta ID Card slide 3D & unduh 1 PDF depan-belakang.",
   "mandatory": true
 }

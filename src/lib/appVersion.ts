@@ -1,5 +1,5 @@
-export const CURRENT_APP_VERSION = '1.0.3';
-export const CURRENT_VERSION_CODE = 10003;
+export const CURRENT_APP_VERSION = '1.0.4';
+export const CURRENT_VERSION_CODE = 10004;
 
 export const APP_VERSION_MANIFEST_URL = 'https://tpqnurulkaromahvsj.web.app/app-version.json';
 export const DEFAULT_APK_DOWNLOAD_URL =
