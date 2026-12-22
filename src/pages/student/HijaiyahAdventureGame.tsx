@@ -23,8 +23,6 @@ import {
   GameBgmPlayer,
   loadStudentCharacter,
   playGameSfx,
-  speakGameVoice,
-  stopGameVoice,
   submitGameScore,
 } from '@/lib/game/gameScores';
 import {
@@ -207,7 +205,6 @@ export default function HijaiyahAdventureGame() {
     mutedRef.current = muted;
     bgmRef.current?.setMuted(muted);
     if (muted) {
-      stopGameVoice();
       stopHijaiyahAudio();
     }
   }, [muted]);
@@ -325,10 +322,11 @@ export default function HijaiyahAdventureGame() {
 
     const width = container.clientWidth || window.innerWidth;
     const height = container.clientHeight || window.innerHeight;
+    let isPortrait = width / height < 0.85;
 
-    const camera = new THREE.PerspectiveCamera(50, width / height, 0.1, 140);
-    camera.position.set(0, 9.6, 10.2);
-    camera.lookAt(0, 0.8, -0.5);
+    const camera = new THREE.PerspectiveCamera(isPortrait ? 66 : 52, width / height, 0.1, 160);
+    camera.position.set(0, isPortrait ? 12.6 : 9.8, isPortrait ? 12.8 : 10.2);
+    camera.lookAt(0, 0.7, -0.8);
 
     const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
@@ -640,7 +638,6 @@ export default function HijaiyahAdventureGame() {
       bgm.stop();
       stopHijaiyahAudio();
       playGameSfx('gameover', mutedRef.current);
-      speakGameVoice('gameover', mutedRef.current);
       syncHud();
 
       if (studentNis) {
@@ -673,6 +670,8 @@ export default function HijaiyahAdventureGame() {
       if (!container) return;
       const w = container.clientWidth || window.innerWidth;
       const h = container.clientHeight || window.innerHeight;
+      isPortrait = w / h < 0.85;
+      camera.fov = isPortrait ? 66 : 52;
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
       renderer.setSize(w, h);
@@ -713,7 +712,6 @@ export default function HijaiyahAdventureGame() {
             triggerGameOver();
             return;
           }
-          speakGameVoice('runner_wrong', mutedRef.current);
           showFeedback('⏰ Waktu habis! -1 Nyawa, lanjut huruf baru', 'bad');
           spawnRound(true);
         }
@@ -777,7 +775,6 @@ export default function HijaiyahAdventureGame() {
             score += gained;
             celebrateTimer = 0.55;
             playGameSfx('correct', mutedRef.current);
-            speakGameVoice('runner_correct', mutedRef.current);
             spawnBurst(new THREE.Vector3(node.x, 1.4, node.z), 0x10b981, 18);
             showFeedback(
               `✅ ${node.item.arabicDisplay} = ${node.item.reading} (${node.item.letter.makhraj}) +${gained}`,
@@ -790,7 +787,6 @@ export default function HijaiyahAdventureGame() {
             shakeTimer = 0.25;
             scene.remove(node.group);
             playGameSfx('shield', mutedRef.current);
-            speakGameVoice('runner_shield', mutedRef.current);
             spawnBurst(new THREE.Vector3(node.x, 1.3, node.z), 0x22d3ee, 14);
             showFeedback(
               `🛡️ Perisai menahan! Itu huruf ${node.item.arabicDisplay} (${node.item.reading})`,
@@ -810,7 +806,6 @@ export default function HijaiyahAdventureGame() {
               triggerGameOver();
               return;
             }
-            speakGameVoice('runner_wrong', mutedRef.current);
             showFeedback(
               `Bukan! Itu ${node.item.arabicDisplay} (${node.item.reading})`,
               'bad'
@@ -829,7 +824,6 @@ export default function HijaiyahAdventureGame() {
           const bz = activeBooster.z;
           clearBooster();
           playGameSfx('booster', mutedRef.current);
-          speakGameVoice('runner_booster', mutedRef.current);
           spawnBurst(new THREE.Vector3(bx, 1.2, bz), 0xfacc15, 14);
           if (kind === 'life') {
             if (lives < 3) {
@@ -866,13 +860,18 @@ export default function HijaiyahAdventureGame() {
         }
       }
 
-      // Smooth camera tracking
+      // Smooth camera tracking (wider elevated view on vertical/portrait mobile screens)
       const shakeX = shakeTimer > 0 ? (Math.random() - 0.5) * 0.4 : 0;
       const shakeY = shakeTimer > 0 ? (Math.random() - 0.5) * 0.3 : 0;
-      camera.position.x += (playerX * 0.45 - camera.position.x) * Math.min(1, dt * 6) + shakeX;
-      camera.position.z += (playerZ * 0.55 + 9.4 - camera.position.z) * Math.min(1, dt * 6);
-      camera.position.y = 9.4 + shakeY;
-      camera.lookAt(playerX * 0.35, 0.9, playerZ * 0.45 - 0.8);
+      const camFollowX = isPortrait ? 0.28 : 0.45;
+      const camFollowZ = isPortrait ? 0.38 : 0.55;
+      const camHeight = isPortrait ? 12.6 : 9.8;
+      const camDistZ = isPortrait ? 12.2 : 9.6;
+
+      camera.position.x += (playerX * camFollowX - camera.position.x) * Math.min(1, dt * 6) + shakeX;
+      camera.position.z += (playerZ * camFollowZ + camDistZ - camera.position.z) * Math.min(1, dt * 6);
+      camera.position.y = camHeight + shakeY;
+      camera.lookAt(playerX * (isPortrait ? 0.22 : 0.35), 0.7, playerZ * (isPortrait ? 0.3 : 0.45) - 0.9);
 
       renderer.render(scene, camera);
 
@@ -888,7 +887,6 @@ export default function HijaiyahAdventureGame() {
     return () => {
       cancelAnimationFrame(rafId);
       bgm.stop();
-      stopGameVoice();
       stopHijaiyahAudio();
       window.removeEventListener('resize', onResize);
       if (feedbackTimerRef.current) window.clearTimeout(feedbackTimerRef.current);
@@ -1180,7 +1178,6 @@ export default function HijaiyahAdventureGame() {
               <button
                 type="button"
                 onClick={() => {
-                  stopGameVoice();
                   stopHijaiyahAudio();
                   navigate('/santri/game');
                 }}
