@@ -15,6 +15,7 @@ import { db } from '@/lib/firebase';
 import { sendPushNotification } from '@/lib/pushSender';
 import { useAuthStore } from '@/store/authStore';
 import { useAlertConfirm } from '@/components/AlertConfirm';
+import ChatAvatar, { useChatAvatarMap } from '@/components/ChatAvatar';
 import { compressQuestionImage } from '@/lib/examTypes';
 import {
   ArrowLeft,
@@ -99,6 +100,7 @@ interface DirectTeacherChatProps {
 export default function DirectTeacherChat({ myDisplayName }: DirectTeacherChatProps) {
   const { userData } = useAuthStore();
   const { showConfirm, showAlert } = useAlertConfirm();
+  const avatarMap = useChatAvatarMap();
   const currentId = userData?.username || '';
   const currentRole = userData?.role || 'parent';
 
@@ -572,9 +574,16 @@ export default function DirectTeacherChat({ myDisplayName }: DirectTeacherChatPr
                     </div>
                   )}
 
-                  <div className={`flex ${isMine ? 'justify-end' : 'justify-start'}`}>
+                  <div className={`flex items-end gap-2 ${isMine ? 'justify-end' : 'justify-start'}`}>
+                    {!isMine && (
+                      <ChatAvatar
+                        name={msg.senderName}
+                        role={msg.senderRole}
+                        photoUrl={avatarMap[msg.senderId]}
+                      />
+                    )}
                     <div
-                      className={`group relative max-w-[85%] sm:max-w-[70%] rounded-2xl px-3.5 py-2 shadow-2xs ${
+                      className={`group relative max-w-[80%] sm:max-w-[68%] rounded-2xl px-3.5 py-2 shadow-2xs ${
                         isMine
                           ? 'bg-[#5A29D6] text-white rounded-br-xs'
                           : 'bg-white text-slate-800 border border-slate-200/70 rounded-bl-xs'

@@ -19,6 +19,7 @@ import { useAlertConfirm } from '@/components/AlertConfirm';
 import ModalPortal from '@/components/ModalPortal';
 import DirectTeacherChat from '@/components/DirectTeacherChat';
 import ClassGroupChat from '@/components/ClassGroupChat';
+import ChatAvatar, { useChatAvatarMap } from '@/components/ChatAvatar';
 import {
   BOT_AVATAR_URL,
   BOT_SENDER_ID,
@@ -145,6 +146,7 @@ function formatDayLabel(iso: string): string {
 export default function PesanPage() {
   const { userData } = useAuthStore();
   const { showConfirm, showAlert } = useAlertConfirm();
+  const avatarMap = useChatAvatarMap();
   const navigate = useNavigate();
   const currentId = userData?.username || '';
   const currentRole = userData?.role || 'parent';
@@ -935,8 +937,17 @@ export default function PesanPage() {
 
                 <div
                   id={`chat-msg-${msg.id}`}
-                  className={`flex transition-all ${isMine ? 'justify-end' : 'justify-start'}`}
+                  className={`flex items-end gap-2 transition-all ${
+                    isMine ? 'justify-end' : 'justify-start'
+                  }`}
                 >
+                  {!isMine && (
+                    <ChatAvatar
+                      name={msg.senderName}
+                      role={msg.senderRole}
+                      photoUrl={avatarMap[msg.senderId]}
+                    />
+                  )}
                   <div
                     onPointerDown={() => startBubbleHold(msg)}
                     onPointerUp={cancelBubbleHold}
@@ -946,7 +957,7 @@ export default function PesanPage() {
                       e.preventDefault();
                       setActionMenuMsg(msg);
                     }}
-                    className={`max-w-[85%] sm:max-w-[70%] rounded-2xl px-3.5 py-2 shadow-2xs select-none ${
+                    className={`max-w-[80%] sm:max-w-[68%] rounded-2xl px-3.5 py-2 shadow-2xs select-none ${
                       isMine
                         ? 'bg-[#5A29D6] text-white rounded-br-xs'
                         : msg.taggedParentIds?.includes(currentId)
