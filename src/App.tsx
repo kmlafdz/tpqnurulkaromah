@@ -47,6 +47,7 @@ import StudentDashboard from './pages/student/StudentDashboard';
 import StudentGameHub from './pages/student/StudentGameHub';
 import IslamicRunnerGame from './pages/student/IslamicRunnerGame';
 import SusunAyatGame from './pages/student/SusunAyatGame';
+import HijaiyahAdventureGame from './pages/student/HijaiyahAdventureGame';
 import StudentMateri from './pages/student/StudentMateri';
 import StudentHafalan from './pages/student/StudentHafalan';
 import StudentLatihan from './pages/student/StudentLatihan';
@@ -169,6 +170,7 @@ function App() {
             <Route path="game" element={<StudentGameHub />} />
             <Route path="game/lari-islami" element={<IslamicRunnerGame />} />
             <Route path="game/susun-ayat" element={<SusunAyatGame />} />
+            <Route path="game/hijaiyah-3d" element={<HijaiyahAdventureGame />} />
             <Route path="materi" element={<StudentMateri />} />
             <Route path="chat" element={<ClassGroupChat showHeader />} />
             <Route path="kalender" element={<StudentKalender />} />

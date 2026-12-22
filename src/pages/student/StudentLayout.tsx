@@ -12,6 +12,7 @@ import StudentDashboard from './StudentDashboard';
 import StudentGameHub from './StudentGameHub';
 import IslamicRunnerGame from './IslamicRunnerGame';
 import SusunAyatGame from './SusunAyatGame';
+import HijaiyahAdventureGame from './HijaiyahAdventureGame';
 import StudentMateri from './StudentMateri';
 import StudentKalender from './StudentKalender';
 import StudentProfil from './StudentProfil';
@@ -44,6 +45,7 @@ const FULLSCREEN_SUBPAGES = [
   '/santri/materi',
   '/santri/game/lari-islami',
   '/santri/game/susun-ayat',
+  '/santri/game/hijaiyah-3d',
   '/santri/hafalan',
   '/santri/latihan',
   '/santri/rapot',
@@ -467,7 +469,8 @@ export default function StudentLayout() {
               transition={{ duration: 0.28, ease: [0.32, 0.72, 0, 1] }}
               className={`fixed inset-0 z-50 flex flex-col overflow-hidden shadow-2xl will-change-transform ${
                 location.pathname === '/santri/game/lari-islami' ||
-                location.pathname === '/santri/game/susun-ayat'
+                location.pathname === '/santri/game/susun-ayat' ||
+                location.pathname === '/santri/game/hijaiyah-3d'
                   ? 'bg-[#0F172A]'
                   : 'md:left-64 bg-gray-50'
               }`}
@@ -479,6 +482,10 @@ export default function StudentLayout() {
               ) : location.pathname === '/santri/game/susun-ayat' ? (
                 <div className="relative w-full h-full overflow-hidden">
                   <SusunAyatGame />
+                </div>
+              ) : location.pathname === '/santri/game/hijaiyah-3d' ? (
+                <div className="relative w-full h-full overflow-hidden">
+                  <HijaiyahAdventureGame />
                 </div>
               ) : (
                 <div className="flex-1 overflow-y-auto overflow-x-hidden no-scrollbar">

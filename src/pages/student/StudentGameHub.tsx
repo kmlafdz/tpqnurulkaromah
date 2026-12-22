@@ -8,6 +8,7 @@ import { db } from '@/lib/firebase';
 import { useAuthStore } from '@/store/authStore';
 import { DIFFICULTY_META, type GameDifficulty } from '@/lib/islamicQuizBank';
 import { SUSUN_DIFFICULTY_META } from '@/lib/juzAmmaBank';
+import { HIJAIYAH_DIFFICULTY_META } from '@/lib/hijaiyahBank';
 import {
   ACCESSORY_PRESETS,
   buildCharacter3D,
@@ -37,7 +38,7 @@ import {
 } from '@/components/VadivamIcons';
 
 type HubTab = 'games' | 'character' | 'leaderboard';
-type PlayableGameId = 'lari-islami' | 'susun-ayat';
+type PlayableGameId = 'lari-islami' | 'susun-ayat' | 'hijaiyah-3d';
 
 interface LeaderboardRow {
   studentId: string;
@@ -227,10 +228,13 @@ export default function StudentGameHub() {
     const map: Record<PlayableGameId, { mudah: number; sedang: number; sulit: number }> = {
       'lari-islami': { mudah: 0, sedang: 0, sulit: 0 },
       'susun-ayat': { mudah: 0, sedang: 0, sulit: 0 },
+      'hijaiyah-3d': { mudah: 0, sedang: 0, sulit: 0 },
     };
     for (const s of rawScores) {
       if (s.studentId !== studentNis || s.period !== 'alltime') continue;
-      if (s.gameId !== 'lari-islami' && s.gameId !== 'susun-ayat') continue;
+      if (s.gameId !== 'lari-islami' && s.gameId !== 'susun-ayat' && s.gameId !== 'hijaiyah-3d') {
+        continue;
+      }
       const g = map[s.gameId];
       if (s.difficulty === 'mudah') g.mudah = Math.max(g.mudah, s.score);
       if (s.difficulty === 'sedang') g.sedang = Math.max(g.sedang, s.score);
@@ -245,7 +249,10 @@ export default function StudentGameHub() {
     myBestsByGame['lari-islami'].sulit +
     myBestsByGame['susun-ayat'].mudah +
     myBestsByGame['susun-ayat'].sedang +
-    myBestsByGame['susun-ayat'].sulit;
+    myBestsByGame['susun-ayat'].sulit +
+    myBestsByGame['hijaiyah-3d'].mudah +
+    myBestsByGame['hijaiyah-3d'].sedang +
+    myBestsByGame['hijaiyah-3d'].sulit;
 
   // Leaderboard calculation per selected game:
   // - When 'all' (Total Game) is selected: sum each student's best Mudah + Sedang + Sulit scores.
@@ -411,6 +418,12 @@ export default function StudentGameHub() {
                   title: 'Susun Ayat Juz Amma',
                   desc: 'Susun urutan ayat surat-surat pendek Juz 30 secara cepat dan tepat untuk melatih hafalan harian!',
                   image: '/images/games/susun-ayat-juz-amma.jpg',
+                },
+                {
+                  id: 'hijaiyah-3d' as PlayableGameId,
+                  title: 'Petualangan Hijaiyah 3D',
+                  desc: 'Kendalikan karakter 3D di taman TPQ, dengarkan pelafalan makhraj asli, dan tangkap huruf Hijaiyah berharakat yang tepat!',
+                  image: '/images/games/petualangan-hijaiyah.jpg',
                 },
               ] as const
             ).map((game) => (
@@ -652,11 +665,12 @@ export default function StudentGameHub() {
             </div>
 
             {/* Game Switcher for Leaderboard */}
-            <div className="grid grid-cols-2 gap-1.5 bg-purple-50/70 p-1 rounded-2xl border border-purple-100">
+            <div className="grid grid-cols-3 gap-1 bg-purple-50/70 p-1 rounded-2xl border border-purple-100">
               {(
                 [
-                  { id: 'lari-islami' as PlayableGameId, label: '🏃 Lari Pintar 3D' },
+                  { id: 'lari-islami' as PlayableGameId, label: '🏃 Lari 3D' },
                   { id: 'susun-ayat' as PlayableGameId, label: '🧩 Susun Ayat' },
+                  { id: 'hijaiyah-3d' as PlayableGameId, label: '🕌 Hijaiyah' },
                 ] as const
               ).map((g) => (
                 <button
@@ -825,6 +839,8 @@ export default function StudentGameHub() {
                       <p className="text-xs text-slate-500">
                         {modalGameId === 'susun-ayat'
                           ? 'Susun Ayat Juz Amma • Total High Skor = Mudah + Sedang + Sulit'
+                          : modalGameId === 'hijaiyah-3d'
+                          ? 'Petualangan Hijaiyah 3D • Total High Skor = Mudah + Sedang + Sulit'
                           : 'Lari Pintar Islami 3D • Total High Skor = Mudah + Sedang + Sulit'}
                       </p>
                     </div>
@@ -841,8 +857,13 @@ export default function StudentGameHub() {
                     {(['mudah', 'sedang', 'sulit'] as GameDifficulty[]).map((d) => {
                       const runnerMeta = DIFFICULTY_META[d];
                       const susunMeta = SUSUN_DIFFICULTY_META[d];
+                      const hijaiyahMeta = HIJAIYAH_DIFFICULTY_META[d];
                       const subtitle =
-                        modalGameId === 'susun-ayat' ? susunMeta.subtitle : runnerMeta.grade;
+                        modalGameId === 'susun-ayat'
+                          ? susunMeta.subtitle
+                          : modalGameId === 'hijaiyah-3d'
+                          ? hijaiyahMeta.subtitle
+                          : runnerMeta.grade;
                       const best = myBestsByGame[modalGameId][d];
                       return (
                         <button
