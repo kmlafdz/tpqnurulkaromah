@@ -7,6 +7,7 @@ import { collection, doc, getDoc, onSnapshot, query, where } from 'firebase/fire
 import { db } from '@/lib/firebase';
 import { useAuthStore } from '@/store/authStore';
 import { DIFFICULTY_META, type GameDifficulty } from '@/lib/islamicQuizBank';
+import { SUSUN_DIFFICULTY_META } from '@/lib/juzAmmaBank';
 import {
   ACCESSORY_PRESETS,
   buildCharacter3D,
@@ -36,6 +37,7 @@ import {
 } from '@/components/VadivamIcons';
 
 type HubTab = 'games' | 'character' | 'leaderboard';
+type PlayableGameId = 'lari-islami' | 'susun-ayat';
 
 interface LeaderboardRow {
   studentId: string;
@@ -171,13 +173,14 @@ export default function StudentGameHub() {
   const studentName = userData?.displayName || userData?.username || 'Santri';
 
   const [activeTab, setActiveTab] = useState<HubTab>('games');
-  const [showDifficultyModal, setShowDifficultyModal] = useState(false);
+  const [modalGameId, setModalGameId] = useState<PlayableGameId | null>(null);
   const [className, setClassName] = useState('');
   const [charConfig, setCharConfig] = useState<StudentCharacterConfig>(DEFAULT_CHARACTER_CONFIG);
   const [savingChar, setSavingChar] = useState(false);
   const [savedNotice, setSavedNotice] = useState(false);
 
   // Leaderboard state
+  const [lbGameId, setLbGameId] = useState<PlayableGameId>('lari-islami');
   const [lbPeriod, setLbPeriod] = useState<LeaderboardPeriod>('monthly');
   const [lbDiff, setLbDiff] = useState<'all' | GameDifficulty>('all');
   const [rawScores, setRawScores] = useState<GameScoreEntry[]>([]);
@@ -219,29 +222,37 @@ export default function StudentGameHub() {
     return () => unsub();
   }, [className]);
 
-  // Total High Score for this game = sum of best scores across Mudah + Sedang + Sulit
-  const myDifficultyBests = useMemo(() => {
-    const bests = { mudah: 0, sedang: 0, sulit: 0 };
+  // Per-game high score breakdown (Mudah + Sedang + Sulit)
+  const myBestsByGame = useMemo(() => {
+    const map: Record<PlayableGameId, { mudah: number; sedang: number; sulit: number }> = {
+      'lari-islami': { mudah: 0, sedang: 0, sulit: 0 },
+      'susun-ayat': { mudah: 0, sedang: 0, sulit: 0 },
+    };
     for (const s of rawScores) {
-      if (s.studentId !== studentNis || s.gameId !== 'lari-islami' || s.period !== 'alltime') {
-        continue;
-      }
-      if (s.difficulty === 'mudah') bests.mudah = Math.max(bests.mudah, s.score);
-      if (s.difficulty === 'sedang') bests.sedang = Math.max(bests.sedang, s.score);
-      if (s.difficulty === 'sulit') bests.sulit = Math.max(bests.sulit, s.score);
+      if (s.studentId !== studentNis || s.period !== 'alltime') continue;
+      if (s.gameId !== 'lari-islami' && s.gameId !== 'susun-ayat') continue;
+      const g = map[s.gameId];
+      if (s.difficulty === 'mudah') g.mudah = Math.max(g.mudah, s.score);
+      if (s.difficulty === 'sedang') g.sedang = Math.max(g.sedang, s.score);
+      if (s.difficulty === 'sulit') g.sulit = Math.max(g.sulit, s.score);
     }
-    return bests;
+    return map;
   }, [rawScores, studentNis]);
 
   const myTotalGameHighScore =
-    myDifficultyBests.mudah + myDifficultyBests.sedang + myDifficultyBests.sulit;
+    myBestsByGame['lari-islami'].mudah +
+    myBestsByGame['lari-islami'].sedang +
+    myBestsByGame['lari-islami'].sulit +
+    myBestsByGame['susun-ayat'].mudah +
+    myBestsByGame['susun-ayat'].sedang +
+    myBestsByGame['susun-ayat'].sulit;
 
-  // Leaderboard calculation:
+  // Leaderboard calculation per selected game:
   // - When 'all' (Total Game) is selected: sum each student's best Mudah + Sedang + Sulit scores.
   // - When a specific difficulty is selected: show that difficulty's score directly.
   const leaderboard = useMemo<LeaderboardRow[]>(() => {
     const filtered = rawScores.filter((item) => {
-      if (item.gameId !== 'lari-islami') return false;
+      if (item.gameId !== lbGameId) return false;
       if (item.period !== lbPeriod) return false;
       if (lbPeriod === 'monthly' && item.monthKey !== currentMonthKey) return false;
       if (lbDiff !== 'all' && item.difficulty !== lbDiff) return false;
@@ -311,7 +322,7 @@ export default function StudentGameHub() {
         breakdown: { mudah: r.mudah, sedang: r.sedang, sulit: r.sulit },
       }))
       .sort((a, b) => b.totalScore - a.totalScore);
-  }, [rawScores, lbPeriod, lbDiff, currentMonthKey]);
+  }, [rawScores, lbGameId, lbPeriod, lbDiff, currentMonthKey]);
 
   const handleSaveCharacter = async () => {
     if (!studentNis) return;
@@ -326,8 +337,10 @@ export default function StudentGameHub() {
   };
 
   const startGameWithDifficulty = (diff: GameDifficulty) => {
-    setShowDifficultyModal(false);
-    navigate(`/santri/game/lari-islami?difficulty=${diff}`);
+    const target = modalGameId;
+    setModalGameId(null);
+    if (!target) return;
+    navigate(`/santri/game/${target}?difficulty=${diff}`);
   };
 
   return (
@@ -384,75 +397,74 @@ export default function StudentGameHub() {
         {/* TAB 1: SIMPLIFIED GAME SELECTION WITH PREVIEW IMAGES */}
         {activeTab === 'games' && (
           <div className="space-y-4">
-            {/* Simple Featured Game Card: Preview Image, Name, Short Desc, Start Button */}
-            <div className="bg-white rounded-3xl overflow-hidden shadow-md border border-purple-100">
-              <div className="relative aspect-[16/9] sm:aspect-[21/9] w-full bg-indigo-950 overflow-hidden">
-                <img
-                  src="/images/games/lari-pintar-islami.jpg"
-                  alt="Preview Lari Pintar Islami 3D"
-                  className="w-full h-full object-cover"
-                />
-                <div className="absolute inset-0 bg-gradient-to-t from-slate-950/65 via-transparent to-transparent" />
-                <span className="absolute top-3 left-3 text-[10px] font-black uppercase tracking-wider px-2.5 py-1 rounded-full bg-emerald-500 text-white shadow">
-                  Tersedia
-                </span>
-              </div>
-              <div className="p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                <div className="space-y-1 min-w-0">
-                  <h2 className="text-lg sm:text-xl font-black text-slate-900">
-                    Lari Pintar Islami 3D
-                  </h2>
-                  <p className="text-xs sm:text-sm text-slate-500 leading-relaxed">
-                    Lari di lingkungan perumahan 3D, geser kiri/kanan untuk memilih jawaban PAI
-                    SD–SMP yang benar, dan kumpulkan booster!
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setShowDifficultyModal(true)}
-                  className="sm:w-auto w-full px-6 py-3.5 rounded-2xl bg-gradient-to-r from-[#5A29D6] to-[#7C3AED] hover:opacity-95 text-white font-black text-sm shadow-lg shadow-purple-500/25 active:scale-[0.98] transition-all flex items-center justify-center gap-2 shrink-0 cursor-pointer"
-                >
-                  <Play className="w-4 h-4" />
-                  Mulai
-                </button>
-              </div>
-            </div>
-
-            {/* Future Game Slots with Preview Images */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-              {[
+            {/* Playable Games */}
+            {(
+              [
                 {
-                  title: 'Tebak Tajwid Cepat',
-                  desc: 'Latih hukum Nun Mati, Mim Mati, dan Mad dalam tantangan waktu.',
-                  image: '/images/games/tebak-tajwid-cepat.jpg',
+                  id: 'lari-islami' as PlayableGameId,
+                  title: 'Lari Pintar Islami 3D',
+                  desc: 'Lari di lingkungan perumahan 3D, geser kiri/kanan untuk memilih jawaban PAI SD–SMP yang benar, dan kumpulkan booster!',
+                  image: '/images/games/lari-pintar-islami.jpg',
                 },
                 {
+                  id: 'susun-ayat' as PlayableGameId,
                   title: 'Susun Ayat Juz Amma',
-                  desc: 'Urutkan potongan ayat surat pendek untuk melatih hafalan.',
+                  desc: 'Susun urutan ayat surat-surat pendek Juz 30 secara cepat dan tepat untuk melatih hafalan harian!',
                   image: '/images/games/susun-ayat-juz-amma.jpg',
                 },
-              ].map((g) => (
-                <div
-                  key={g.title}
-                  className="bg-white rounded-3xl overflow-hidden border border-slate-200/80 shadow-xs opacity-90"
-                >
-                  <div className="relative aspect-[16/9] w-full bg-slate-900 overflow-hidden">
-                    <img
-                      src={g.image}
-                      alt={`Preview ${g.title}`}
-                      className="w-full h-full object-cover grayscale-[25%]"
-                    />
-                    <div className="absolute inset-0 bg-slate-950/30" />
-                    <span className="absolute top-2.5 left-2.5 text-[9px] font-black uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-slate-900/80 text-white backdrop-blur-xs">
-                      Segera Hadir
-                    </span>
-                  </div>
-                  <div className="p-4 space-y-1">
-                    <h3 className="text-sm font-black text-slate-800">{g.title}</h3>
-                    <p className="text-xs text-slate-500 leading-snug">{g.desc}</p>
-                  </div>
+              ] as const
+            ).map((game) => (
+              <div
+                key={game.id}
+                className="bg-white rounded-3xl overflow-hidden shadow-md border border-purple-100"
+              >
+                <div className="relative aspect-[16/9] sm:aspect-[21/9] w-full bg-indigo-950 overflow-hidden">
+                  <img
+                    src={game.image}
+                    alt={`Preview ${game.title}`}
+                    className="w-full h-full object-cover"
+                  />
+                  <div className="absolute inset-0 bg-gradient-to-t from-slate-950/65 via-transparent to-transparent" />
+                  <span className="absolute top-3 left-3 text-[10px] font-black uppercase tracking-wider px-2.5 py-1 rounded-full bg-emerald-500 text-white shadow">
+                    Tersedia
+                  </span>
                 </div>
-              ))}
+                <div className="p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                  <div className="space-y-1 min-w-0">
+                    <h2 className="text-lg sm:text-xl font-black text-slate-900">{game.title}</h2>
+                    <p className="text-xs sm:text-sm text-slate-500 leading-relaxed">{game.desc}</p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setModalGameId(game.id)}
+                    className="sm:w-auto w-full px-6 py-3.5 rounded-2xl bg-gradient-to-r from-[#5A29D6] to-[#7C3AED] hover:opacity-95 text-white font-black text-sm shadow-lg shadow-purple-500/25 active:scale-[0.98] transition-all flex items-center justify-center gap-2 shrink-0 cursor-pointer"
+                  >
+                    <Play className="w-4 h-4" />
+                    Mulai
+                  </button>
+                </div>
+              </div>
+            ))}
+
+            {/* Coming Soon Slot */}
+            <div className="bg-white rounded-3xl overflow-hidden border border-slate-200/80 shadow-xs opacity-90">
+              <div className="relative aspect-[16/9] sm:aspect-[21/9] w-full bg-slate-900 overflow-hidden">
+                <img
+                  src="/images/games/tebak-tajwid-cepat.jpg"
+                  alt="Preview Tebak Tajwid Cepat"
+                  className="w-full h-full object-cover grayscale-[25%]"
+                />
+                <div className="absolute inset-0 bg-slate-950/30" />
+                <span className="absolute top-3 left-3 text-[10px] font-black uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-slate-900/80 text-white backdrop-blur-xs">
+                  Segera Hadir
+                </span>
+              </div>
+              <div className="p-4 space-y-1">
+                <h3 className="text-base font-black text-slate-800">Tebak Tajwid Cepat</h3>
+                <p className="text-xs text-slate-500 leading-snug">
+                  Latih hukum Nun Mati, Mim Mati, dan Mad dalam tantangan waktu.
+                </p>
+              </div>
             </div>
           </div>
         )}
@@ -639,6 +651,29 @@ export default function StudentGameHub() {
               </div>
             </div>
 
+            {/* Game Switcher for Leaderboard */}
+            <div className="grid grid-cols-2 gap-1.5 bg-purple-50/70 p-1 rounded-2xl border border-purple-100">
+              {(
+                [
+                  { id: 'lari-islami' as PlayableGameId, label: '🏃 Lari Pintar 3D' },
+                  { id: 'susun-ayat' as PlayableGameId, label: '🧩 Susun Ayat' },
+                ] as const
+              ).map((g) => (
+                <button
+                  key={g.id}
+                  type="button"
+                  onClick={() => setLbGameId(g.id)}
+                  className={`py-2 rounded-xl text-xs font-extrabold transition cursor-pointer ${
+                    lbGameId === g.id
+                      ? 'bg-[#5A29D6] text-white shadow-xs'
+                      : 'text-slate-600 hover:text-[#5A29D6]'
+                  }`}
+                >
+                  {g.label}
+                </button>
+              ))}
+            </div>
+
             <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-1">
               {(
                 [
@@ -678,7 +713,7 @@ export default function StudentGameHub() {
                 </p>
                 <button
                   type="button"
-                  onClick={() => setShowDifficultyModal(true)}
+                  onClick={() => setModalGameId(lbGameId)}
                   className="mt-2 inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#5A29D6] text-white text-xs font-black cursor-pointer"
                 >
                   <Play className="w-3.5 h-3.5" /> Mulai Main
@@ -765,14 +800,14 @@ export default function StudentGameHub() {
       {typeof document !== 'undefined' &&
         createPortal(
           <AnimatePresence>
-            {showDifficultyModal && (
+            {modalGameId && (
               <motion.div
                 initial={{ opacity: 0 }}
                 animate={{ opacity: 1 }}
                 exit={{ opacity: 0 }}
                 transition={{ duration: 0.18 }}
                 className="fixed inset-0 z-[120] bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4"
-                onClick={() => setShowDifficultyModal(false)}
+                onClick={() => setModalGameId(null)}
               >
                 <motion.div
                   initial={{ opacity: 0, scale: 0.92, y: 16 }}
@@ -788,12 +823,14 @@ export default function StudentGameHub() {
                         Pilih Tingkat Kesulitan
                       </h3>
                       <p className="text-xs text-slate-500">
-                        Skor terbaik tiap mode dijumlahkan ke Total High Skor!
+                        {modalGameId === 'susun-ayat'
+                          ? 'Susun Ayat Juz Amma • Total High Skor = Mudah + Sedang + Sulit'
+                          : 'Lari Pintar Islami 3D • Total High Skor = Mudah + Sedang + Sulit'}
                       </p>
                     </div>
                     <button
                       type="button"
-                      onClick={() => setShowDifficultyModal(false)}
+                      onClick={() => setModalGameId(null)}
                       className="w-8 h-8 rounded-xl bg-slate-100 text-slate-500 flex items-center justify-center cursor-pointer"
                     >
                       <X className="w-4 h-4" />
@@ -802,8 +839,11 @@ export default function StudentGameHub() {
 
                   <div className="space-y-2.5">
                     {(['mudah', 'sedang', 'sulit'] as GameDifficulty[]).map((d) => {
-                      const meta = DIFFICULTY_META[d];
-                      const best = myDifficultyBests[d];
+                      const runnerMeta = DIFFICULTY_META[d];
+                      const susunMeta = SUSUN_DIFFICULTY_META[d];
+                      const subtitle =
+                        modalGameId === 'susun-ayat' ? susunMeta.subtitle : runnerMeta.grade;
+                      const best = myBestsByGame[modalGameId][d];
                       return (
                         <button
                           key={d}
@@ -814,15 +854,15 @@ export default function StudentGameHub() {
                           <div>
                             <div className="flex items-center gap-2">
                               <span className="text-sm font-black text-slate-900">
-                                {meta.label}
+                                {runnerMeta.label}
                               </span>
                               <span
-                                className={`text-[10px] font-black px-2 py-0.5 rounded-full border ${meta.badgeClass}`}
+                                className={`text-[10px] font-black px-2 py-0.5 rounded-full border ${runnerMeta.badgeClass}`}
                               >
-                                {meta.multiplier}× Poin
+                                {runnerMeta.multiplier}× Poin
                               </span>
                             </div>
-                            <p className="text-xs text-slate-500 mt-0.5">{meta.grade}</p>
+                            <p className="text-xs text-slate-500 mt-0.5">{subtitle}</p>
                           </div>
                           <div className="text-right shrink-0">
                             <p className="text-[10px] font-bold text-slate-400">High Skor</p>
