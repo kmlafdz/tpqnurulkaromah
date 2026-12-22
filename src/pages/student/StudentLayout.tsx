@@ -330,7 +330,7 @@ export default function StudentLayout() {
   ];
 
   return (
-    <div className="h-dvh w-full bg-[#F8FAFC] flex flex-col md:flex-row overflow-hidden">
+    <div className="fixed inset-0 md:static md:h-dvh w-full bg-[#F8FAFC] flex flex-col md:flex-row overflow-hidden">
       {/* Desktop Sidebar */}
       <aside className="hidden md:flex md:w-64 bg-gradient-to-b from-[#2E0B85] via-[#4A1BA8] to-[#5A29D6] text-white flex-col shrink-0 h-dvh">
         <div className="p-5 border-b border-white/10 flex items-center gap-3">
@@ -416,7 +416,7 @@ export default function StudentLayout() {
         onTouchStart={handleTouchStart}
         onTouchMove={handleTouchMove}
         onTouchEnd={handleTouchEnd}
-        className="flex-none md:flex-1 w-full h-[calc(100dvh-66px)] md:h-dvh overflow-hidden relative"
+        className="flex-1 min-h-0 w-full md:h-dvh overflow-hidden relative"
       >
         <motion.div
           style={{ x: trackX }}
@@ -471,9 +471,9 @@ export default function StudentLayout() {
         </AnimatePresence>
       </div>
 
-      {/* Mobile Bottom Navigation (hidden on fullscreen subpages) */}
+      {/* Mobile Bottom Navigation (flex shrink-0 so zero gap ever appears above it) */}
       {!isFullscreenSubpage && (
-        <nav className="md:hidden fixed bottom-0 inset-x-0 z-50 h-[66px] bg-white/95 backdrop-blur-md border-t border-gray-100 shadow-2xl">
+        <nav className="md:hidden shrink-0 w-full z-50 h-[66px] bg-white/95 backdrop-blur-md border-t border-gray-100 shadow-2xl">
           <div className="flex items-stretch justify-around h-full">
             {navItems.map((item) => {
               const isProfilTab = item.name === 'Profil';
