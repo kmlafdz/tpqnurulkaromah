@@ -14,7 +14,7 @@ export interface HijaiyahLetterDef {
   name: string;
   baseSound: string;
   makhraj: string;
-  similarKeys: string[]; // letters with close makhraj/sound for smart distractors
+  similarKeys: string[];
 }
 
 export const HIJAIYAH_LETTERS: HijaiyahLetterDef[] = [
@@ -48,6 +48,10 @@ export const HIJAIYAH_LETTERS: HijaiyahLetterDef[] = [
   { key: 'ya', arabic: 'ي', name: 'Ya', baseSound: 'Y', makhraj: 'Tengah lidah ke langit-langit', similarKeys: ['waw', 'jim', 'alif'] },
 ];
 
+const LETTER_BY_KEY = new Map<string, HijaiyahLetterDef>(
+  HIJAIYAH_LETTERS.map((l) => [l.key, l])
+);
+
 export const HARAKAT_META: Record<
   HarakatKey,
   { mark: string; label: string; suffix: string; alifDisplay: string; alifSound: string }
@@ -61,12 +65,25 @@ export const HARAKAT_META: Record<
 };
 
 export interface HijaiyahItem {
-  id: string; // e.g. ba_fathah
+  id: string;
   letter: HijaiyahLetterDef;
   harakat: HarakatKey;
-  arabicDisplay: string; // e.g. بَ
-  reading: string; // e.g. Ba, Bi, Bu, Ban, Bin, Bun
-  audioUrl: string; // /audio/hijaiyah/hijaiyah_<key>_<harakat>.mp3
+  arabicDisplay: string;
+  reading: string;
+  audioUrl: string;
+}
+
+/**
+ * Represents either a single vowelized letter (Mudah / Sedang)
+ * or a connected 2-3 letter Hijaiyah syllable word (Sulit).
+ */
+export interface HijaiyahChallenge {
+  id: string;
+  items: HijaiyahItem[];
+  arabicDisplay: string; // connected Arabic string, e.g. بَ or كُتِبَ
+  reading: string; // e.g. Ba or Ku-Ti-Ba
+  badgeLabel: string; // e.g. Fathah or 3 Huruf
+  makhrajHint: string;
 }
 
 export function buildHijaiyahItem(letter: HijaiyahLetterDef, harakat: HarakatKey): HijaiyahItem {
@@ -89,9 +106,31 @@ export function buildHijaiyahItem(letter: HijaiyahLetterDef, harakat: HarakatKey
   };
 }
 
+export function buildChallengeFromItems(items: HijaiyahItem[]): HijaiyahChallenge {
+  if (items.length === 1) {
+    const it = items[0];
+    return {
+      id: it.id,
+      items,
+      arabicDisplay: it.arabicDisplay,
+      reading: it.reading,
+      badgeLabel: HARAKAT_META[it.harakat].label,
+      makhrajHint: it.letter.makhraj,
+    };
+  }
+  return {
+    id: items.map((i) => i.id).join('__'),
+    items,
+    arabicDisplay: items.map((i) => i.arabicDisplay).join(''),
+    reading: items.map((i) => i.reading).join('-'),
+    badgeLabel: `${items.length} Huruf`,
+    makhrajHint: items.map((i) => i.letter.name).join(' + '),
+  };
+}
+
 export interface HijaiyahRound {
-  target: HijaiyahItem;
-  options: HijaiyahItem[];
+  target: HijaiyahChallenge;
+  options: HijaiyahChallenge[];
 }
 
 export const HIJAIYAH_DIFFICULTY_META: Record<
@@ -126,14 +165,46 @@ export const HIJAIYAH_DIFFICULTY_META: Record<
   },
   sulit: {
     label: 'Sulit',
-    subtitle: 'Full Harakat + Tanwin (An / In / Un)',
+    subtitle: 'Rangkaian 2–3 Huruf + Tanwin',
     multiplier: 2,
     optionCount: 4,
-    roundSeconds: 16,
+    roundSeconds: 18,
     harakats: ['fathah', 'kasrah', 'dhammah', 'fathatain', 'kasratain', 'dhammatain'],
     badgeClass: 'bg-rose-100 text-rose-700 border-rose-200',
   },
 };
+
+// Curated meaningful 2 & 3 letter Arabic roots/words for Sulit mode (natural Iqro/Quran reading!)
+const SULIT_WORD_SEEDS: [string, HarakatKey][][] = [
+  [['kaf', 'fathah'], ['ta', 'fathah'], ['ba', 'fathah']],        // كَتَبَ
+  [['kaf', 'dhammah'], ['ta', 'kasrah'], ['ba', 'fathah']],      // كُتِبَ
+  [['qaf', 'fathah'], ['ra', 'fathah'], ['alif', 'fathah']],     // قَرَأَ
+  [['sin', 'fathah'], ['mim', 'kasrah'], ['ain', 'fathah']],     // سَمِعَ
+  [['ain', 'fathah'], ['lam', 'kasrah'], ['mim', 'fathah']],     // عَلِمَ
+  [['ha', 'fathah'], ['mim', 'kasrah'], ['dal', 'fathah']],      // حَمِدَ
+  [['syin', 'fathah'], ['kaf', 'fathah'], ['ra', 'fathah']],     // شَكَرَ
+  [['fa', 'fathah'], ['ta', 'fathah'], ['ha', 'fathah']],        // فَتَحَ
+  [['nun', 'fathah'], ['shad', 'fathah'], ['ra', 'fathah']],     // نَصَرَ
+  [['shad', 'fathah'], ['ba', 'fathah'], ['ra', 'fathah']],      // صَبَرَ
+  [['dzal', 'fathah'], ['kaf', 'fathah'], ['ra', 'fathah']],     // ذَكَرَ
+  [['tha', 'fathah'], ['lam', 'fathah'], ['ba', 'fathah']],      // طَلَبَ
+  [['ra', 'fathah'], ['ha', 'kasrah'], ['mim', 'fathah']],       // رَحِمَ
+  [['jim', 'fathah'], ['lam', 'fathah'], ['sin', 'fathah']],     // جَلَسَ
+  [['kha', 'fathah'], ['ra', 'fathah'], ['jim', 'fathah']],      // خَرَجَ
+  [['dal', 'fathah'], ['kha', 'fathah'], ['lam', 'fathah']],     // دَخَلَ
+  [['ba', 'fathah'], ['ta', 'fathatain']],                       // بَتً
+  [['ha', 'fathah'], ['qaf', 'dhammatain']],                     // حَقٌ
+  [['sin', 'fathah'], ['lam', 'kasratain']],                     // سَلٍ
+  [['shad', 'fathah'], ['fa', 'fathatain']],                     // صَفً
+  [['qaf', 'dhammah'], ['lam', 'fathah']],                       // قُلَ
+  [['mim', 'kasrah'], ['nun', 'fathah']],                        // مِنَ
+  [['ain', 'fathah'], ['nun', 'kasratain']],                     // عَنٍ
+  [['gha' in LETTER_BY_KEY ? 'gha' : 'ghain', 'fathah'], ['fa', 'fathah'], ['ra', 'fathah']], // غَفَرَ
+  [['dhad', 'fathah'], ['ra', 'fathah'], ['ba', 'fathah']],      // ضَرَبَ
+  [['zha', 'fathah'], ['ha2', 'fathah'], ['ra', 'fathah']],      // ظَهَرَ
+  [['tsa', 'fathah'], ['ba', 'fathah'], ['ta', 'fathah']],       // ثَبَتَ
+  [['zai', 'fathah'], ['ra', 'fathah'], ['ain', 'fathah']],      // زَرَعَ
+];
 
 function shuffle<T>(arr: T[]): T[] {
   const copy = [...arr];
@@ -146,7 +217,8 @@ function shuffle<T>(arr: T[]): T[] {
 
 export class HijaiyahRoundGenerator {
   private difficulty: GameDifficulty;
-  private bag: HijaiyahItem[] = [];
+  private singleBag: HijaiyahItem[] = [];
+  private multiBag: HijaiyahChallenge[] = [];
 
   constructor(difficulty: GameDifficulty) {
     this.difficulty = difficulty;
@@ -154,6 +226,15 @@ export class HijaiyahRoundGenerator {
   }
 
   private refill() {
+    if (this.difficulty === 'sulit') {
+      const built: HijaiyahChallenge[] = SULIT_WORD_SEEDS.map((seq) => {
+        const items = seq.map(([k, h]) => buildHijaiyahItem(LETTER_BY_KEY.get(k) || HIJAIYAH_LETTERS[0], h));
+        return buildChallengeFromItems(items);
+      });
+      this.multiBag = shuffle(built);
+      return;
+    }
+
     const harakats = HIJAIYAH_DIFFICULTY_META[this.difficulty].harakats;
     const all: HijaiyahItem[] = [];
     for (const letter of HIJAIYAH_LETTERS) {
@@ -161,21 +242,86 @@ export class HijaiyahRoundGenerator {
         all.push(buildHijaiyahItem(letter, h));
       }
     }
-    this.bag = shuffle(all);
+    this.singleBag = shuffle(all);
+  }
+
+  private nextSulitRound(): HijaiyahRound {
+    if (this.multiBag.length === 0) this.refill();
+    const target = this.multiBag.pop()!;
+    const options: HijaiyahChallenge[] = [target];
+    const usedIds = new Set<string>([target.id]);
+
+    const simpleHarakats: HarakatKey[] = ['fathah', 'kasrah', 'dhammah'];
+    const tanwinHarakats: HarakatKey[] = ['fathatain', 'kasratain', 'dhammatain'];
+
+    // Distractor 1: swap ONE letter with a makhraj-similar letter (super educational!)
+    for (let pos = 0; pos < target.items.length && options.length < 3; pos++) {
+      const orig = target.items[pos];
+      const simKey = orig.letter.similarKeys[Math.floor(Math.random() * orig.letter.similarKeys.length)];
+      const simLetter = LETTER_BY_KEY.get(simKey);
+      if (simLetter) {
+        const mutated = [...target.items];
+        mutated[pos] = buildHijaiyahItem(simLetter, orig.harakat);
+        const cand = buildChallengeFromItems(mutated);
+        if (!usedIds.has(cand.id)) {
+          options.push(cand);
+          usedIds.add(cand.id);
+        }
+      }
+    }
+
+    // Distractor 2: change ONE harakat on a letter
+    const posH = Math.floor(Math.random() * target.items.length);
+    const origH = target.items[posH];
+    const isTanwin = tanwinHarakats.includes(origH.harakat);
+    const poolH = (isTanwin ? tanwinHarakats : simpleHarakats).filter((h) => h !== origH.harakat);
+    if (poolH.length > 0 && options.length < 4) {
+      const mutated = [...target.items];
+      mutated[posH] = buildHijaiyahItem(origH.letter, poolH[Math.floor(Math.random() * poolH.length)]);
+      const cand = buildChallengeFromItems(mutated);
+      if (!usedIds.has(cand.id)) {
+        options.push(cand);
+        usedIds.add(cand.id);
+      }
+    }
+
+    // Fill remaining slots with other words of same length or random mutations
+    const others = shuffle(
+      SULIT_WORD_SEEDS.map((seq) =>
+        buildChallengeFromItems(
+          seq.map(([k, h]) => buildHijaiyahItem(LETTER_BY_KEY.get(k) || HIJAIYAH_LETTERS[0], h))
+        )
+      )
+    );
+    for (const o of others) {
+      if (options.length >= 4) break;
+      if (!usedIds.has(o.id)) {
+        options.push(o);
+        usedIds.add(o.id);
+      }
+    }
+
+    return { target, options: shuffle(options) };
   }
 
   next(): HijaiyahRound {
-    if (this.bag.length === 0) this.refill();
-    const target = this.bag.pop()!;
+    if (this.difficulty === 'sulit') {
+      return this.nextSulitRound();
+    }
+
+    if (this.singleBag.length === 0) this.refill();
+    const targetItem = this.singleBag.pop()!;
+    const target = buildChallengeFromItems([targetItem]);
     const meta = HIJAIYAH_DIFFICULTY_META[this.difficulty];
-    const options: HijaiyahItem[] = [target];
+    const options: HijaiyahChallenge[] = [target];
     const usedIds = new Set<string>([target.id]);
 
-    // 1. In Sedang/Sulit, add 1 distractor of the SAME letter with a DIFFERENT harakat!
     if (meta.harakats.length > 1) {
-      const otherHarakats = shuffle(meta.harakats.filter((h) => h !== target.harakat));
+      const otherHarakats = shuffle(meta.harakats.filter((h) => h !== targetItem.harakat));
       if (otherHarakats.length > 0) {
-        const sameLetterDiffH = buildHijaiyahItem(target.letter, otherHarakats[0]);
+        const sameLetterDiffH = buildChallengeFromItems([
+          buildHijaiyahItem(targetItem.letter, otherHarakats[0]),
+        ]);
         if (!usedIds.has(sameLetterDiffH.id)) {
           options.push(sameLetterDiffH);
           usedIds.add(sameLetterDiffH.id);
@@ -183,47 +329,51 @@ export class HijaiyahRoundGenerator {
       }
     }
 
-    // 2. Add 1 distractor from a makhraj-similar letter with the SAME harakat
     const similarDefs = shuffle(
-      target.letter.similarKeys
-        .map((k) => HIJAIYAH_LETTERS.find((l) => l.key === k))
+      targetItem.letter.similarKeys
+        .map((k) => LETTER_BY_KEY.get(k))
         .filter((x): x is HijaiyahLetterDef => Boolean(x))
     );
     for (const sim of similarDefs) {
       if (options.length >= meta.optionCount) break;
-      const cand = buildHijaiyahItem(sim, target.harakat);
+      const cand = buildChallengeFromItems([buildHijaiyahItem(sim, targetItem.harakat)]);
       if (!usedIds.has(cand.id)) {
         options.push(cand);
         usedIds.add(cand.id);
       }
     }
 
-    // 3. Fill remaining slots with random distinct letters
     const randomLetters = shuffle(HIJAIYAH_LETTERS);
     for (const rl of randomLetters) {
       if (options.length >= meta.optionCount) break;
       const h = meta.harakats[Math.floor(Math.random() * meta.harakats.length)];
-      const cand = buildHijaiyahItem(rl, h);
-      if (!usedIds.has(cand.id) && cand.letter.key !== target.letter.key) {
+      const cand = buildChallengeFromItems([buildHijaiyahItem(rl, h)]);
+      if (!usedIds.has(cand.id) && rl.key !== targetItem.letter.key) {
         options.push(cand);
         usedIds.add(cand.id);
       }
     }
 
-    return {
-      target,
-      options: shuffle(options),
-    };
+    return { target, options: shuffle(options) };
   }
 }
 
-// ── Cached Hijaiyah MP3 Pronunciation Player ─────────────────────────────────
+// ── Cached Sequential Hijaiyah MP3 Player (Zero Audio Leak) ──────────────────
 const hijaiyahAudioCache = new Map<string, HTMLAudioElement>();
 let activeHijaiyahAudio: HTMLAudioElement | null = null;
+let sequenceToken = 0;
+let sequenceGapTimer: number | null = null;
 
 export function stopHijaiyahAudio() {
+  sequenceToken += 1;
+  if (sequenceGapTimer !== null) {
+    window.clearTimeout(sequenceGapTimer);
+    sequenceGapTimer = null;
+  }
   if (activeHijaiyahAudio) {
     try {
+      activeHijaiyahAudio.onended = null;
+      activeHijaiyahAudio.onerror = null;
       activeHijaiyahAudio.pause();
       activeHijaiyahAudio.currentTime = 0;
     } catch {}
@@ -231,22 +381,43 @@ export function stopHijaiyahAudio() {
   }
 }
 
-export function playHijaiyahAudio(item: HijaiyahItem, muted: boolean) {
+export function playHijaiyahChallengeAudio(challenge: HijaiyahChallenge, muted: boolean) {
+  stopHijaiyahAudio();
   if (muted || typeof window === 'undefined' || typeof Audio === 'undefined') return;
-  try {
-    stopHijaiyahAudio();
-    let el = hijaiyahAudioCache.get(item.audioUrl);
-    if (!el) {
-      el = new Audio(item.audioUrl);
-      el.preload = 'auto';
-      hijaiyahAudioCache.set(item.audioUrl, el);
-    }
-    el.currentTime = 0;
-    el.volume = 1.0;
-    activeHijaiyahAudio = el;
-    const p = el.play();
-    if (p && typeof p.catch === 'function') {
-      p.catch(() => {});
-    }
-  } catch {}
+  if (!challenge.items.length) return;
+
+  const myToken = sequenceToken;
+
+  const playAt = (index: number) => {
+    if (myToken !== sequenceToken || index >= challenge.items.length) return;
+    const item = challenge.items[index];
+    try {
+      let el = hijaiyahAudioCache.get(item.audioUrl);
+      if (!el) {
+        el = new Audio(item.audioUrl);
+        el.preload = 'auto';
+        hijaiyahAudioCache.set(item.audioUrl, el);
+      }
+      el.currentTime = 0;
+      el.volume = 1.0;
+      activeHijaiyahAudio = el;
+
+      const scheduleNext = () => {
+        if (myToken !== sequenceToken) return;
+        if (index + 1 < challenge.items.length) {
+          sequenceGapTimer = window.setTimeout(() => playAt(index + 1), 65);
+        }
+      };
+
+      el.onended = scheduleNext;
+      el.onerror = scheduleNext;
+
+      const p = el.play();
+      if (p && typeof p.catch === 'function') {
+        p.catch(() => {});
+      }
+    } catch {}
+  };
+
+  playAt(0);
 }

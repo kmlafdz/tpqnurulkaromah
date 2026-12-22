@@ -22,6 +22,7 @@ import {
   loadStudentCharacter,
   playGameSfx,
   speakGameVoice,
+  stopAllGameBgm,
   stopGameVoice,
   submitGameScore,
 } from '@/lib/game/gameScores';
@@ -60,6 +61,7 @@ export default function SusunAyatGame() {
   const bagRef = useRef<JuzAmmaShuffleBag>(new JuzAmmaShuffleBag(difficulty));
   const bgmRef = useRef<GameBgmPlayer | null>(null);
   const placedScrollRef = useRef<HTMLDivElement | null>(null);
+  const nextSurahTimerRef = useRef<number | null>(null);
 
   const [surah, setSurah] = useState<JuzAmmaSurah>(() => bagRef.current.next());
   const [placed, setPlaced] = useState<JuzAmmaVerse[]>([]);
@@ -121,8 +123,10 @@ export default function SusunAyatGame() {
     bgm.start(muted);
     return () => {
       bgm.stop();
+      stopAllGameBgm();
       stopGameVoice();
       if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
+      if (nextSurahTimerRef.current) window.clearTimeout(nextSurahTimerRef.current);
     };
   }, []);
 
@@ -140,6 +144,7 @@ export default function SusunAyatGame() {
     (finalScore: number, finalCorrect: number, finalMaxCombo: number) => {
       setIsGameOver(true);
       bgmRef.current?.stop();
+      stopAllGameBgm();
       playGameSfx('gameover', muted);
       speakGameVoice('gameover', muted);
 
@@ -289,7 +294,9 @@ export default function SusunAyatGame() {
         playGameSfx('booster', muted);
         speakGameVoice('susun_surah_done', muted);
         setSurahBanner(`Masya Allah! Surat ${surah.name} selesai (+${totalGained} poin)`);
-        window.setTimeout(() => {
+        if (nextSurahTimerRef.current) window.clearTimeout(nextSurahTimerRef.current);
+        nextSurahTimerRef.current = window.setTimeout(() => {
+          nextSurahTimerRef.current = null;
           loadNextSurah(nextCompleted);
         }, 1400);
       } else {
@@ -669,6 +676,7 @@ export default function SusunAyatGame() {
               <button
                 type="button"
                 onClick={() => {
+                  stopAllGameBgm();
                   stopGameVoice();
                   navigate('/santri/game');
                 }}
@@ -739,7 +747,11 @@ export default function SusunAyatGame() {
               </button>
               <button
                 type="button"
-                onClick={() => navigate('/santri/game')}
+                onClick={() => {
+                  stopAllGameBgm();
+                  stopGameVoice();
+                  navigate('/santri/game');
+                }}
                 className="w-full py-2.5 rounded-2xl bg-slate-100 text-slate-700 font-bold text-xs active:scale-95 cursor-pointer"
               >
                 Lihat Leaderboard & Portal Game

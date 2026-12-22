@@ -20,6 +20,7 @@ import {
   loadStudentCharacter,
   playGameSfx,
   speakGameVoice,
+  stopAllGameBgm,
   stopGameVoice,
   submitGameScore,
 } from '@/lib/game/gameScores';
@@ -288,6 +289,7 @@ export default function IslamicRunnerGame() {
   const mountRef = useRef<HTMLDivElement | null>(null);
   const bgmRef = useRef<GameBgmPlayer | null>(null);
   const pausedRef = useRef(false);
+  const gameOverRef = useRef(false);
   const mutedRef = useRef(false);
   const targetLaneRef = useRef<number>(1);
   const swipeStartRef = useRef<{ x: number; y: number; consumed: boolean } | null>(null);
@@ -295,6 +297,7 @@ export default function IslamicRunnerGame() {
 
   useEffect(() => {
     pausedRef.current = paused || confirmExit;
+    gameOverRef.current = hud.isGameOver;
     if (bgmRef.current) {
       if (paused || confirmExit || hud.isGameOver) bgmRef.current.stop();
       else bgmRef.current.start(mutedRef.current);
@@ -345,8 +348,10 @@ export default function IslamicRunnerGame() {
       setShowSwipeHint(false);
       setHud((h) => ({ ...h, activeLane: next }));
     }
-    // Ensure BGM starts on first user gesture if browser suspended AudioContext
-    bgmRef.current?.start(mutedRef.current);
+    // Ensure BGM starts on first user gesture if game is actively running
+    if (!pausedRef.current && !gameOverRef.current) {
+      bgmRef.current?.start(mutedRef.current);
+    }
   }, []);
 
   // Desktop keyboard controls
@@ -371,7 +376,9 @@ export default function IslamicRunnerGame() {
     const t = e.touches[0];
     if (!t) return;
     swipeStartRef.current = { x: t.clientX, y: t.clientY, consumed: false };
-    bgmRef.current?.start(mutedRef.current);
+    if (!pausedRef.current && !gameOverRef.current) {
+      bgmRef.current?.start(mutedRef.current);
+    }
   };
 
   const handleTouchMove = (e: React.TouchEvent<HTMLDivElement>) => {
@@ -430,8 +437,8 @@ export default function IslamicRunnerGame() {
     container.innerHTML = '';
     container.appendChild(renderer.domElement);
 
-    // Dynamic Lighting
-    const hemiLight = new THREE.HemisphereLight(0xf0f9ff, 0x4ade80, 1.15);
+    // Dynamic Lighting (neutral ground bounce so character skin stays natural)
+    const hemiLight = new THREE.HemisphereLight(0xf0f9ff, 0xe2e8f0, 1.05);
     scene.add(hemiLight);
 
     const sunLight = new THREE.DirectionalLight(0xfffbeb, 1.45);
@@ -846,7 +853,9 @@ export default function IslamicRunnerGame() {
 
     const triggerGameOver = () => {
       isGameOver = true;
+      gameOverRef.current = true;
       bgm.stop();
+      stopAllGameBgm();
       playGameSfx('gameover', mutedRef.current);
       speakGameVoice('gameover', mutedRef.current);
       syncHud(null);
@@ -1173,6 +1182,7 @@ export default function IslamicRunnerGame() {
     return () => {
       cancelAnimationFrame(rafId);
       bgm.stop();
+      stopAllGameBgm();
       stopGameVoice();
       window.removeEventListener('resize', onResize);
       if (feedbackTimeoutRef.current) window.clearTimeout(feedbackTimeoutRef.current);
@@ -1455,6 +1465,7 @@ export default function IslamicRunnerGame() {
               <button
                 type="button"
                 onClick={() => {
+                  stopAllGameBgm();
                   stopGameVoice();
                   navigate('/santri/game');
                 }}
@@ -1519,7 +1530,11 @@ export default function IslamicRunnerGame() {
               </button>
               <button
                 type="button"
-                onClick={() => navigate('/santri/game')}
+                onClick={() => {
+                  stopAllGameBgm();
+                  stopGameVoice();
+                  navigate('/santri/game');
+                }}
                 className="w-full py-2.5 rounded-2xl bg-slate-100 text-slate-700 font-bold text-xs active:scale-95 cursor-pointer"
               >
                 Lihat Leaderboard & Portal Game

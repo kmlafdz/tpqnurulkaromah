@@ -6,12 +6,11 @@ import { db } from '@/lib/firebase';
 import { useAuthStore } from '@/store/authStore';
 import type { GameDifficulty } from '@/lib/islamicQuizBank';
 import {
-  HARAKAT_META,
   HIJAIYAH_DIFFICULTY_META,
   HijaiyahRoundGenerator,
-  playHijaiyahAudio,
+  playHijaiyahChallengeAudio,
   stopHijaiyahAudio,
-  type HijaiyahItem,
+  type HijaiyahChallenge,
   type HijaiyahRound,
 } from '@/lib/hijaiyahBank';
 import {
@@ -23,6 +22,7 @@ import {
   GameBgmPlayer,
   loadStudentCharacter,
   playGameSfx,
+  stopAllGameBgm,
   submitGameScore,
 } from '@/lib/game/gameScores';
 import {
@@ -51,7 +51,7 @@ interface LetterNode {
   group: THREE.Group;
   x: number;
   z: number;
-  item: HijaiyahItem;
+  challenge: HijaiyahChallenge;
   isCorrect: boolean;
   consumed: boolean;
   texture: THREE.CanvasTexture;
@@ -82,48 +82,54 @@ interface HudState {
   doubleSec: number;
   freezeSec: number;
   hasShield: boolean;
-  target: HijaiyahItem | null;
+  target: HijaiyahChallenge | null;
   feedback: { text: string; tone: 'good' | 'bad' | 'info' } | null;
   isGameOver: boolean;
 }
 
 /**
  * Generates a crisp, large Arabic Hijaiyah badge texture using the bundled Lateef font.
+ * Scales cleanly for 1, 2, or 3 connected letters.
  */
-function createHijaiyahBadgeTexture(arabicText: string, bgHex: string): THREE.CanvasTexture {
+function createHijaiyahBadgeTexture(
+  arabicText: string,
+  bgHex: string,
+  letterCount: number
+): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
-  canvas.width = 384;
-  canvas.height = 384;
+  canvas.width = 420;
+  canvas.height = 420;
   const ctx = canvas.getContext('2d')!;
 
-  ctx.clearRect(0, 0, 384, 384);
+  ctx.clearRect(0, 0, 420, 420);
 
   // Outer glow ring
   ctx.fillStyle = '#FFFFFF';
   ctx.beginPath();
-  ctx.arc(192, 192, 178, 0, Math.PI * 2);
+  ctx.arc(210, 210, 196, 0, Math.PI * 2);
   ctx.fill();
 
   // Inner vibrant circle
   ctx.fillStyle = bgHex;
   ctx.beginPath();
-  ctx.arc(192, 192, 162, 0, Math.PI * 2);
+  ctx.arc(210, 210, 180, 0, Math.PI * 2);
   ctx.fill();
 
   // Soft top highlight arc
   ctx.fillStyle = 'rgba(255,255,255,0.16)';
   ctx.beginPath();
-  ctx.arc(192, 150, 128, Math.PI, 0);
+  ctx.arc(210, 165, 142, Math.PI, 0);
   ctx.fill();
 
-  // Crisp Arabic letter with harakat (Lateef)
+  // Crisp Arabic text with harakat (Lateef)
+  const fontSize = letterCount >= 3 ? 124 : letterCount === 2 ? 156 : 210;
   ctx.fillStyle = '#FFFFFF';
-  ctx.font = '700 200px Lateef, serif';
+  ctx.font = `700 ${fontSize}px Lateef, serif`;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.shadowColor = 'rgba(0,0,0,0.35)';
   ctx.shadowBlur = 10;
-  ctx.fillText(arabicText, 192, 204);
+  ctx.fillText(arabicText, 210, 222);
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
@@ -186,18 +192,27 @@ export default function HijaiyahAdventureGame() {
   const mountRef = useRef<HTMLDivElement | null>(null);
   const bgmRef = useRef<GameBgmPlayer | null>(null);
   const pausedRef = useRef(false);
+  const gameOverRef = useRef(false);
   const mutedRef = useRef(false);
   const joyVecRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
   const joyOriginRef = useRef<{ id: number; cx: number; cy: number } | null>(null);
   const keysRef = useRef<Set<string>>(new Set());
   const feedbackTimerRef = useRef<number | null>(null);
-  const currentTargetRef = useRef<HijaiyahItem | null>(null);
+  const roundAudioTimerRef = useRef<number | null>(null);
+  const currentTargetRef = useRef<HijaiyahChallenge | null>(null);
 
   useEffect(() => {
     pausedRef.current = paused || confirmExit;
-    if (bgmRef.current) {
-      if (paused || confirmExit || hud.isGameOver) bgmRef.current.stop();
-      else bgmRef.current.start(mutedRef.current);
+    gameOverRef.current = hud.isGameOver;
+    if (paused || confirmExit || hud.isGameOver) {
+      if (roundAudioTimerRef.current) {
+        window.clearTimeout(roundAudioTimerRef.current);
+        roundAudioTimerRef.current = null;
+      }
+      stopHijaiyahAudio();
+      bgmRef.current?.stop();
+    } else {
+      bgmRef.current?.start(mutedRef.current);
     }
   }, [paused, confirmExit, hud.isGameOver]);
 
@@ -240,7 +255,9 @@ export default function HijaiyahAdventureGame() {
       if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'w', 'a', 's', 'd', 'W', 'A', 'S', 'D'].includes(e.key)) {
         e.preventDefault();
         keysRef.current.add(e.key.toLowerCase());
-        bgmRef.current?.start(mutedRef.current);
+        if (!pausedRef.current && !gameOverRef.current) {
+          bgmRef.current?.start(mutedRef.current);
+        }
       }
     };
     const up = (e: KeyboardEvent) => {
@@ -262,7 +279,9 @@ export default function HijaiyahAdventureGame() {
     const cx = rect.left + rect.width / 2;
     const cy = rect.top + rect.height / 2;
     joyOriginRef.current = { id: e.pointerId, cx, cy };
-    bgmRef.current?.start(mutedRef.current);
+    if (!pausedRef.current && !gameOverRef.current) {
+      bgmRef.current?.start(mutedRef.current);
+    }
     updateJoystick(e.clientX, e.clientY);
   };
 
@@ -294,8 +313,8 @@ export default function HijaiyahAdventureGame() {
   };
 
   const replayTargetAudio = useCallback(() => {
-    if (currentTargetRef.current) {
-      playHijaiyahAudio(currentTargetRef.current, mutedRef.current);
+    if (currentTargetRef.current && !gameOverRef.current) {
+      playHijaiyahChallengeAudio(currentTargetRef.current, mutedRef.current);
     }
   }, []);
 
@@ -336,10 +355,11 @@ export default function HijaiyahAdventureGame() {
     container.innerHTML = '';
     container.appendChild(renderer.domElement);
 
-    const hemiLight = new THREE.HemisphereLight(0xf0f9ff, 0x22c55e, 1.15);
+    // Warm neutral ground bounce (0xe7e5e4) so the character's skin never gets a green tint!
+    const hemiLight = new THREE.HemisphereLight(0xf8fafc, 0xe7e5e4, 1.05);
     scene.add(hemiLight);
 
-    const sunLight = new THREE.DirectionalLight(0xfffbeb, 1.25);
+    const sunLight = new THREE.DirectionalLight(0xfffbeb, 1.2);
     sunLight.position.set(10, 18, 12);
     sunLight.castShadow = true;
     sunLight.shadow.mapSize.width = 512;
@@ -584,7 +604,7 @@ export default function HijaiyahAdventureGame() {
           Math.hypot(a[0] - playerX, a[1] - playerZ)
       );
 
-      round.options.forEach((item, idx) => {
+      round.options.forEach((challenge, idx) => {
         const [sx, sz] = spots[idx % spots.length];
         const bgHex = ORB_PALETTES[idx % ORB_PALETTES.length];
         const group = new THREE.Group();
@@ -599,10 +619,14 @@ export default function HijaiyahAdventureGame() {
         baseRing.position.y = 0.08;
         group.add(baseRing);
 
-        const tex = createHijaiyahBadgeTexture(item.arabicDisplay, bgHex);
+        const tex = createHijaiyahBadgeTexture(
+          challenge.arabicDisplay,
+          bgHex,
+          challenge.items.length
+        );
         const spriteMat = new THREE.SpriteMaterial({ map: tex, transparent: true });
         const sprite = new THREE.Sprite(spriteMat);
-        sprite.scale.set(2.3, 2.3, 1);
+        sprite.scale.set(2.45, 2.45, 1);
         sprite.position.y = 1.65;
         group.add(sprite);
 
@@ -613,8 +637,8 @@ export default function HijaiyahAdventureGame() {
           group,
           x: sx,
           z: sz,
-          item,
-          isCorrect: item.id === round.target.id,
+          challenge,
+          isCorrect: challenge.id === round.target.id,
           consumed: false,
           texture: tex,
           materials: [ringMat, spriteMat],
@@ -624,10 +648,15 @@ export default function HijaiyahAdventureGame() {
       spawnBoosterIfNeeded();
       syncHud();
 
+      if (roundAudioTimerRef.current) {
+        window.clearTimeout(roundAudioTimerRef.current);
+        roundAudioTimerRef.current = null;
+      }
       if (playAudioNow) {
-        window.setTimeout(() => {
+        roundAudioTimerRef.current = window.setTimeout(() => {
+          roundAudioTimerRef.current = null;
           if (!isGameOver && !pausedRef.current && currentTargetRef.current?.id === round.target.id) {
-            playHijaiyahAudio(round.target, mutedRef.current);
+            playHijaiyahChallengeAudio(round.target, mutedRef.current);
           }
         }, 320);
       }
@@ -635,7 +664,13 @@ export default function HijaiyahAdventureGame() {
 
     const triggerGameOver = () => {
       isGameOver = true;
+      gameOverRef.current = true;
+      if (roundAudioTimerRef.current) {
+        window.clearTimeout(roundAudioTimerRef.current);
+        roundAudioTimerRef.current = null;
+      }
       bgm.stop();
+      stopAllGameBgm();
       stopHijaiyahAudio();
       playGameSfx('gameover', mutedRef.current);
       syncHud();
@@ -777,7 +812,7 @@ export default function HijaiyahAdventureGame() {
             playGameSfx('correct', mutedRef.current);
             spawnBurst(new THREE.Vector3(node.x, 1.4, node.z), 0x10b981, 18);
             showFeedback(
-              `✅ ${node.item.arabicDisplay} = ${node.item.reading} (${node.item.letter.makhraj}) +${gained}`,
+              `✅ ${node.challenge.arabicDisplay} = ${node.challenge.reading} +${gained}`,
               'good'
             );
             spawnRound(true);
@@ -789,7 +824,7 @@ export default function HijaiyahAdventureGame() {
             playGameSfx('shield', mutedRef.current);
             spawnBurst(new THREE.Vector3(node.x, 1.3, node.z), 0x22d3ee, 14);
             showFeedback(
-              `🛡️ Perisai menahan! Itu huruf ${node.item.arabicDisplay} (${node.item.reading})`,
+              `🛡️ Perisai menahan! Itu ${node.challenge.arabicDisplay} (${node.challenge.reading})`,
               'info'
             );
           } else {
@@ -807,7 +842,7 @@ export default function HijaiyahAdventureGame() {
               return;
             }
             showFeedback(
-              `Bukan! Itu ${node.item.arabicDisplay} (${node.item.reading})`,
+              `Bukan! Itu ${node.challenge.arabicDisplay} (${node.challenge.reading})`,
               'bad'
             );
           }
@@ -886,7 +921,12 @@ export default function HijaiyahAdventureGame() {
 
     return () => {
       cancelAnimationFrame(rafId);
+      if (roundAudioTimerRef.current) {
+        window.clearTimeout(roundAudioTimerRef.current);
+        roundAudioTimerRef.current = null;
+      }
       bgm.stop();
+      stopAllGameBgm();
       stopHijaiyahAudio();
       window.removeEventListener('resize', onResize);
       if (feedbackTimerRef.current) window.clearTimeout(feedbackTimerRef.current);
@@ -1004,10 +1044,10 @@ export default function HijaiyahAdventureGame() {
                 <div className="min-w-0">
                   <div className="flex items-center gap-1.5 flex-wrap">
                     <span className="text-[10px] font-black uppercase tracking-wider px-2 py-0.5 rounded-full bg-purple-100 text-[#5A29D6]">
-                      {HARAKAT_META[hud.target.harakat].label}
+                      {hud.target.badgeLabel}
                     </span>
                     <span className="text-[10px] font-bold text-slate-500 truncate">
-                      Makhraj: {hud.target.letter.makhraj}
+                      {hud.target.makhrajHint}
                     </span>
                   </div>
                   <p className="text-sm sm:text-base font-black text-slate-900 mt-1">
@@ -1178,6 +1218,7 @@ export default function HijaiyahAdventureGame() {
               <button
                 type="button"
                 onClick={() => {
+                  stopAllGameBgm();
                   stopHijaiyahAudio();
                   navigate('/santri/game');
                 }}
@@ -1242,7 +1283,11 @@ export default function HijaiyahAdventureGame() {
               </button>
               <button
                 type="button"
-                onClick={() => navigate('/santri/game')}
+                onClick={() => {
+                  stopAllGameBgm();
+                  stopHijaiyahAudio();
+                  navigate('/santri/game');
+                }}
                 className="w-full py-2.5 rounded-2xl bg-slate-100 text-slate-700 font-bold text-xs active:scale-95 cursor-pointer"
               >
                 Lihat Leaderboard & Portal Game

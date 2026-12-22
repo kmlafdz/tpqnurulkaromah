@@ -272,6 +272,15 @@ export function playGameSfx(
   }
 }
 
+let activeBgmInstance: GameBgmPlayer | null = null;
+
+export function stopAllGameBgm() {
+  if (activeBgmInstance) {
+    activeBgmInstance.stop();
+    activeBgmInstance = null;
+  }
+}
+
 /**
  * Cheerful, lightweight WebAudio BGM loop (zero external MP3 assets).
  * Automatically respects mute & pause state.
@@ -302,6 +311,10 @@ export class GameBgmPlayer {
 
   start(muted: boolean) {
     this.muted = muted;
+    if (activeBgmInstance && activeBgmInstance !== this) {
+      activeBgmInstance.stop();
+    }
+    activeBgmInstance = this;
     if (this.running) return;
     this.running = true;
     this.tick();
@@ -317,6 +330,9 @@ export class GameBgmPlayer {
     if (this.timerId !== null) {
       window.clearInterval(this.timerId);
       this.timerId = null;
+    }
+    if (activeBgmInstance === this) {
+      activeBgmInstance = null;
     }
   }
 
