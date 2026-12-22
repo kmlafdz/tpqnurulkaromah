@@ -1,5 +1,5 @@
 import { useRef, useState, useEffect } from 'react';
-import { motion } from 'framer-motion';
+import { animate, motion, useMotionValue } from 'framer-motion';
 import { QRCodeCanvas } from 'qrcode.react';
 import html2canvas from 'html2canvas';
 import { jsPDF } from 'jspdf';
@@ -45,7 +45,15 @@ export default function IDCard({ id, name, role, subText, photoUrl }: IDCardProp
   const [localPhotoUrl, setLocalPhotoUrl] = useState<string | undefined>(undefined);
   const [photoLoading, setPhotoLoading] = useState<boolean>(false);
   const [downloadingPdf, setDownloadingPdf] = useState<boolean>(false);
-  const swipeRef = useRef<{ startX: number; startY: number; flipped: boolean } | null>(null);
+  const rotateY = useMotionValue(0);
+  const dragRef = useRef<{
+    pointerId: number;
+    startX: number;
+    startY: number;
+    startTime: number;
+    baseAngle: number;
+    axis: 'none' | 'x' | 'y';
+  } | null>(null);
   const [meta, setMeta] = useState<SystemCardMeta>(DEFAULT_META);
   const [windowWidth, setWindowWidth] = useState(
     typeof window !== 'undefined' ? window.innerWidth : 375
@@ -168,26 +176,83 @@ export default function IDCard({ id, name, role, subText, photoUrl }: IDCardProp
     }
   };
 
-  // Horizontal slide/swipe gesture on the card to flip between Front & Back
+  // Progressive clamped 3D flip (FRONT=0deg: swipe left -> 180deg; BACK=180deg: swipe right -> 0deg)
   const handleCardPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     e.stopPropagation();
-    swipeRef.current = { startX: e.clientX, startY: e.clientY, flipped: false };
+    (e.currentTarget as HTMLDivElement).setPointerCapture?.(e.pointerId);
+    dragRef.current = {
+      pointerId: e.pointerId,
+      startX: e.clientX,
+      startY: e.clientY,
+      startTime: Date.now(),
+      baseAngle: activeSide === 'FRONT' ? 0 : 180,
+      axis: 'none',
+    };
   };
 
   const handleCardPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
-    const st = swipeRef.current;
-    if (!st || st.flipped) return;
+    const st = dragRef.current;
+    if (!st || st.pointerId !== e.pointerId) return;
     const dx = e.clientX - st.startX;
     const dy = e.clientY - st.startY;
-    if (Math.abs(dx) >= 34 && Math.abs(dx) > Math.abs(dy) * 1.1) {
-      e.stopPropagation();
-      st.flipped = true;
-      setActiveSide((prev) => (prev === 'FRONT' ? 'BACK' : 'FRONT'));
+
+    if (st.axis === 'none') {
+      if (Math.abs(dx) > 6 && Math.abs(dx) > Math.abs(dy) * 1.1) {
+        st.axis = 'x';
+      } else if (Math.abs(dy) > 10) {
+        st.axis = 'y';
+        return;
+      } else {
+        return;
+      }
     }
+    if (st.axis !== 'x') return;
+    e.stopPropagation();
+
+    // Drag left (dx < 0) increases angle 0 -> 180; drag right (dx > 0) decreases angle 180 -> 0
+    const dragSpan = Math.max(150, 220 * cardScale);
+    const rawAngle = st.baseAngle + (-dx / dragSpan) * 180;
+
+    // Strictly clamp to [0, 180] with tiny rubber-band resistance so card never flips twice in one direction
+    let clampedAngle = rawAngle;
+    if (rawAngle < 0) clampedAngle = rawAngle * 0.12;
+    else if (rawAngle > 180) clampedAngle = 180 + (rawAngle - 180) * 0.12;
+
+    rotateY.set(clampedAngle);
   };
 
-  const handleCardPointerUp = () => {
-    swipeRef.current = null;
+  const handleCardPointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    const st = dragRef.current;
+    if (!st || st.pointerId !== e.pointerId) return;
+    dragRef.current = null;
+    if (st.axis !== 'x') return;
+    e.stopPropagation();
+
+    const dx = e.clientX - st.startX;
+    const elapsed = Math.max(1, Date.now() - st.startTime);
+    const velocity = Math.abs(dx) / elapsed;
+    const currentAngle = rotateY.get();
+
+    let targetSide: 'FRONT' | 'BACK' = activeSide;
+    if (activeSide === 'FRONT') {
+      // Only swipe left (dx < 0) can flip FRONT -> BACK
+      if (dx < 0 && (currentAngle > 55 || (Math.abs(dx) > 28 && velocity > 0.35))) {
+        targetSide = 'BACK';
+      }
+    } else {
+      // Only swipe right (dx > 0) can flip BACK -> FRONT
+      if (dx > 0 && (currentAngle < 125 || (Math.abs(dx) > 28 && velocity > 0.35))) {
+        targetSide = 'FRONT';
+      }
+    }
+
+    setActiveSide(targetSide);
+    animate(rotateY, targetSide === 'BACK' ? 180 : 0, {
+      type: 'spring',
+      stiffness: 300,
+      damping: 28,
+      mass: 0.85,
+    });
   };
 
   const isTeacher = role === 'GURU';
@@ -699,33 +764,7 @@ export default function IDCard({ id, name, role, subText, photoUrl }: IDCardProp
         <div ref={backCaptureRef}>{renderBackCard()}</div>
       </div>
 
-      {/* Side Switcher (Depan / Belakang) */}
-      <div className="grid grid-cols-2 gap-1.5 w-full max-w-[324px] bg-purple-50 p-1 rounded-2xl border border-purple-100">
-        <button
-          type="button"
-          onClick={() => setActiveSide('FRONT')}
-          className={`py-1.5 rounded-xl text-xs font-extrabold transition-all cursor-pointer ${
-            activeSide === 'FRONT'
-              ? 'bg-[#6D28D9] text-white shadow-xs'
-              : 'text-slate-600 hover:text-[#6D28D9]'
-          }`}
-        >
-          Sisi Depan
-        </button>
-        <button
-          type="button"
-          onClick={() => setActiveSide('BACK')}
-          className={`py-1.5 rounded-xl text-xs font-extrabold transition-all cursor-pointer ${
-            activeSide === 'BACK'
-              ? 'bg-[#6D28D9] text-white shadow-xs'
-              : 'text-slate-600 hover:text-[#6D28D9]'
-          }`}
-        >
-          Sisi Belakang
-        </button>
-      </div>
-
-      {/* Responsive 3D Flip Preview Wrapper (Slide left/right to flip card) */}
+      {/* Responsive Progressive 3D Flip Preview (Slide left for Back, slide right for Front) */}
       <div
         onTouchStart={(e) => e.stopPropagation()}
         onTouchMove={(e) => e.stopPropagation()}
@@ -746,9 +785,8 @@ export default function IDCard({ id, name, role, subText, photoUrl }: IDCardProp
           }}
         >
           <motion.div
-            animate={{ rotateY: activeSide === 'BACK' ? 180 : 0 }}
-            transition={{ type: 'spring', stiffness: 260, damping: 24 }}
             style={{
+              rotateY,
               width: '324px',
               height: '514px',
               position: 'relative',
@@ -783,8 +821,22 @@ export default function IDCard({ id, name, role, subText, photoUrl }: IDCardProp
         </div>
       </div>
 
-      <p className="text-[11px] font-semibold text-slate-400 text-center -mt-1">
-        ↔ Geser kartu ke kiri / kanan untuk membalik sisi
+      <div className="flex items-center justify-center gap-2 -mt-1">
+        <span
+          className={`h-1.5 rounded-full transition-all ${
+            activeSide === 'FRONT' ? 'w-5 bg-[#6D28D9]' : 'w-1.5 bg-purple-200'
+          }`}
+        />
+        <span
+          className={`h-1.5 rounded-full transition-all ${
+            activeSide === 'BACK' ? 'w-5 bg-[#6D28D9]' : 'w-1.5 bg-purple-200'
+          }`}
+        />
+      </div>
+      <p className="text-[11px] font-semibold text-slate-400 text-center -mt-1.5">
+        {activeSide === 'FRONT'
+          ? '← Geser kiri untuk melihat sisi belakang'
+          : 'Geser kanan untuk kembali ke sisi depan →'}
       </p>
 
       {/* Single PDF Download Button (Front & Back combined into 1 CR80 PDF) */}
