@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { collection, doc, getDoc, onSnapshot } from 'firebase/firestore';
 import { db } from '@/lib/firebase';
 import { useAuthStore } from '@/store/authStore';
@@ -10,6 +11,7 @@ import type { MaterialItem } from '@/pages/guru/Materi';
 import { downloadBlobOrDataUrl, downloadFromUrl } from '@/lib/downloadFile';
 import MaterialDocumentModal from '@/components/MaterialDocumentModal';
 import {
+  ArrowLeft,
   BookOpen,
   CheckCircle2,
   Download,
@@ -21,6 +23,7 @@ import {
 } from '@/components/VadivamIcons';
 
 export default function StudentMateri() {
+  const navigate = useNavigate();
   const { userData } = useAuthStore();
   const studentNis = userData?.studentId || userData?.username || '';
   const storageKey = `tpq_student_read_materi_${studentNis}`;
@@ -121,6 +124,13 @@ export default function StudentMateri() {
   return (
     <div className="min-h-screen bg-[#F8FAFC]">
       <div className="bg-gradient-to-br from-[#2E0B85] via-[#5A29D6] to-[#7C3AED] px-4 md:px-8 pt-notch pb-12 text-white">
+        <button
+          type="button"
+          onClick={() => navigate('/santri')}
+          className="md:hidden inline-flex items-center gap-1.5 text-xs font-bold text-purple-200 hover:text-white mb-2 cursor-pointer"
+        >
+          <ArrowLeft className="w-4 h-4" /> Kembali ke Beranda
+        </button>
         <h1 className="text-xl font-black flex items-center gap-2">
           <BookOpen className="w-5 h-5 text-emerald-300" />
           Materi Belajar {className || ''}

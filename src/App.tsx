@@ -44,6 +44,8 @@ import ParentKalender from './pages/parent/ParentKalender';
 import StudentFirstLogin from './pages/student/StudentFirstLogin';
 import StudentLayout from './pages/student/StudentLayout';
 import StudentDashboard from './pages/student/StudentDashboard';
+import StudentGameHub from './pages/student/StudentGameHub';
+import IslamicRunnerGame from './pages/student/IslamicRunnerGame';
 import StudentMateri from './pages/student/StudentMateri';
 import StudentHafalan from './pages/student/StudentHafalan';
 import StudentLatihan from './pages/student/StudentLatihan';
@@ -163,6 +165,8 @@ function App() {
           <Route path="/santri/ganti-password" element={<StudentFirstLogin />} />
           <Route path="/santri" element={<StudentLayout />}>
             <Route index element={<StudentDashboard />} />
+            <Route path="game" element={<StudentGameHub />} />
+            <Route path="game/lari-islami" element={<IslamicRunnerGame />} />
             <Route path="materi" element={<StudentMateri />} />
             <Route path="chat" element={<ClassGroupChat showHeader />} />
             <Route path="kalender" element={<StudentKalender />} />

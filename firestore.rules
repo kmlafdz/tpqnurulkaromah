@@ -103,6 +103,15 @@ service cloud.firestore {
       allow read, write: if isSignedIn();
     }
 
+    // ── Student 3D Game Profiles & Per-Class Leaderboards ──────────────────
+    match /student_game_profiles/{docId} {
+      allow read, write: if isSignedIn();
+    }
+
+    match /game_scores/{docId} {
+      allow read, write: if isSignedIn();
+    }
+
     // ── Group Chat (Pesan Grup Semua User) ────────────────────────────────
     match /group_messages/{docId} {
       allow read, delete: if isSignedIn();

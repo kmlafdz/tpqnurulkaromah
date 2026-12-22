@@ -9,6 +9,8 @@ import { isNativeApp } from '@/lib/platform';
 import { useAlertConfirm } from '@/components/AlertConfirm';
 import AccountSwitcher, { AccountSwitcherModal } from '@/components/AccountSwitcher';
 import StudentDashboard from './StudentDashboard';
+import StudentGameHub from './StudentGameHub';
+import IslamicRunnerGame from './IslamicRunnerGame';
 import StudentMateri from './StudentMateri';
 import StudentKalender from './StudentKalender';
 import StudentProfil from './StudentProfil';
@@ -18,6 +20,7 @@ import StudentRapot from './StudentRapot';
 import ClassGroupChat from '@/components/ClassGroupChat';
 import {
   LayoutDashboard,
+  Gamepad2,
   BookOpen,
   MessageCircle,
   CalendarDays,
@@ -30,15 +33,22 @@ import {
 
 const BOTTOM_BAR_PATHS = [
   '/santri',
-  '/santri/materi',
+  '/santri/game',
   '/santri/chat',
   '/santri/kalender',
   '/santri/profil',
 ];
 
-const FULLSCREEN_SUBPAGES = ['/santri/hafalan', '/santri/latihan', '/santri/rapot'];
+const FULLSCREEN_SUBPAGES = [
+  '/santri/materi',
+  '/santri/game/lari-islami',
+  '/santri/hafalan',
+  '/santri/latihan',
+  '/santri/rapot',
+];
 
 const DESKTOP_EXTRA = [
+  { path: '/santri/materi', label: 'Materi Belajar', icon: BookOpen },
   { path: '/santri/hafalan', label: "Hafalan & Muroja'ah", icon: Award },
   { path: '/santri/latihan', label: 'Latihan Soal', icon: FileText },
   { path: '/santri/rapot', label: 'Rapot Nilai', icon: GraduationCap },
@@ -323,7 +333,7 @@ export default function StudentLayout() {
 
   const navItems = [
     { name: 'Beranda', path: '/santri', icon: LayoutDashboard, exact: true },
-    { name: 'Materi', path: '/santri/materi', icon: BookOpen, exact: false },
+    { name: 'Game', path: '/santri/game', icon: Gamepad2, exact: false },
     { name: 'Pesan', path: '/santri/chat', icon: MessageCircle, exact: false, badge: unreadClassChat },
     { name: 'Kalender', path: '/santri/kalender', icon: CalendarDays, exact: false },
     { name: 'Profil', path: '/santri/profil', icon: UserCircle, exact: false },
@@ -426,9 +436,9 @@ export default function StudentLayout() {
           <div className="w-1/5 shrink-0 h-full overflow-y-auto overflow-x-hidden no-scrollbar">
             <StudentDashboard />
           </div>
-          {/* Tab 1: Materi */}
+          {/* Tab 1: Game */}
           <div className="w-1/5 shrink-0 h-full overflow-y-auto overflow-x-hidden no-scrollbar">
-            <StudentMateri />
+            <StudentGameHub />
           </div>
           {/* Tab 2: Pesan (Grup Kelas Guru & Santri) */}
           <div className="w-1/5 shrink-0 h-full overflow-hidden flex flex-col">
@@ -456,7 +466,11 @@ export default function StudentLayout() {
               className="fixed inset-0 md:left-64 z-50 bg-gray-50 flex flex-col overflow-hidden shadow-2xl will-change-transform"
             >
               <div className="flex-1 overflow-y-auto overflow-x-hidden no-scrollbar">
-                {location.pathname === '/santri/hafalan' ? (
+                {location.pathname === '/santri/materi' ? (
+                  <StudentMateri />
+                ) : location.pathname === '/santri/game/lari-islami' ? (
+                  <IslamicRunnerGame />
+                ) : location.pathname === '/santri/hafalan' ? (
                   <StudentHafalan />
                 ) : location.pathname === '/santri/latihan' ? (
                   <StudentLatihan />
