@@ -4,7 +4,7 @@ import type { UserRole } from '@/store/authStore';
 
 export const BOT_SENDER_ID = 'bot_tpq';
 export const BOT_SENDER_NAME = 'Nurul';
-export const BOT_AVATAR_URL = '/logo_tpq.png';
+export const BOT_AVATAR_URL = '/images/nurul.jpeg';
 export const MAX_DAILY_STRIKES = 3;
 export const MUTE_DURATION_MS = 5 * 60 * 60 * 1000; // 5 jam
 

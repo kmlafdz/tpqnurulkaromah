@@ -561,11 +561,11 @@ export default function ClassGroupChat({
                       </div>
                     )}
                     <div className="flex items-end gap-2 justify-start my-1.5">
-                      <div className="w-8 h-8 rounded-full bg-white border-2 border-purple-200 shadow-xs p-1 flex items-center justify-center shrink-0 overflow-hidden">
+                      <div className="w-8 h-8 rounded-full bg-white border-2 border-purple-200 shadow-xs flex items-center justify-center shrink-0 overflow-hidden">
                         <img
                           src={BOT_AVATAR_URL}
                           alt={BOT_SENDER_NAME}
-                          className="w-full h-full object-contain"
+                          className="w-full h-full object-cover"
                         />
                       </div>
                       <div className="max-w-[82%] sm:max-w-[68%] rounded-2xl rounded-bl-xs px-3.5 py-2.5 bg-purple-50/95 border border-purple-200/90 text-slate-800 shadow-2xs space-y-1">
@@ -748,7 +748,7 @@ export default function ClassGroupChat({
           <img
             src={BOT_AVATAR_URL}
             alt={BOT_SENDER_NAME}
-            className="w-7 h-7 rounded-full bg-white p-0.5 border border-purple-200 object-contain shrink-0"
+            className="w-8 h-8 rounded-full bg-white border border-purple-200 object-cover shrink-0"
           />
           <div className="text-left">
             <p className="text-xs font-extrabold text-[#2E0B85]">
