@@ -244,30 +244,30 @@ export function playGameSfx(
 
   switch (type) {
     case 'swipe':
-      playTone(320, 520, 0.07, 'triangle', 0.07);
+      playTone(320, 520, 0.08, 'triangle', 0.22);
       break;
     case 'star':
-      playTone(880, 1320, 0.09, 'sine', 0.08);
+      playTone(880, 1320, 0.1, 'sine', 0.26);
       break;
     case 'correct':
-      playTone(523.25, 523.25, 0.1, 'triangle', 0.12, 0);
-      playTone(659.25, 659.25, 0.1, 'triangle', 0.12, 0.07);
-      playTone(783.99, 1046.5, 0.18, 'triangle', 0.14, 0.14);
+      playTone(523.25, 523.25, 0.11, 'triangle', 0.34, 0);
+      playTone(659.25, 659.25, 0.11, 'triangle', 0.34, 0.07);
+      playTone(783.99, 1046.5, 0.2, 'triangle', 0.38, 0.14);
       break;
     case 'booster':
-      playTone(440, 880, 0.12, 'sine', 0.12, 0);
-      playTone(660, 1320, 0.18, 'triangle', 0.13, 0.09);
+      playTone(440, 880, 0.13, 'sine', 0.34, 0);
+      playTone(660, 1320, 0.2, 'triangle', 0.36, 0.09);
       break;
     case 'shield':
-      playTone(600, 360, 0.18, 'sawtooth', 0.09);
+      playTone(600, 360, 0.2, 'sawtooth', 0.24);
       break;
     case 'wrong':
-      playTone(220, 120, 0.24, 'sawtooth', 0.13);
+      playTone(220, 120, 0.26, 'sawtooth', 0.32);
       break;
     case 'gameover':
-      playTone(392, 349, 0.16, 'triangle', 0.12, 0);
-      playTone(349, 293, 0.16, 'triangle', 0.12, 0.16);
-      playTone(293, 196, 0.34, 'triangle', 0.13, 0.32);
+      playTone(392, 349, 0.18, 'triangle', 0.32, 0);
+      playTone(349, 293, 0.18, 'triangle', 0.32, 0.16);
+      playTone(293, 196, 0.36, 'triangle', 0.36, 0.32);
       break;
   }
 }
@@ -336,7 +336,7 @@ export class GameBgmPlayer {
       osc.type = 'triangle';
       osc.frequency.setValueAtTime(mFreq, now);
       gain.gain.setValueAtTime(0.001, now);
-      gain.gain.linearRampToValueAtTime(0.038, now + 0.018);
+      gain.gain.linearRampToValueAtTime(0.13, now + 0.018);
       gain.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
       osc.connect(gain);
       gain.connect(ctx.destination);
@@ -350,7 +350,7 @@ export class GameBgmPlayer {
       osc.type = 'sine';
       osc.frequency.setValueAtTime(bFreq, now);
       gain.gain.setValueAtTime(0.001, now);
-      gain.gain.linearRampToValueAtTime(0.045, now + 0.02);
+      gain.gain.linearRampToValueAtTime(0.16, now + 0.02);
       gain.gain.exponentialRampToValueAtTime(0.001, now + 0.28);
       osc.connect(gain);
       gain.connect(ctx.destination);
@@ -445,7 +445,7 @@ export function speakGameVoice(event: GameVoiceEvent, muted: boolean) {
 
     const audio = getVoiceAudio(src);
     audio.currentTime = 0;
-    audio.volume = 0.95;
+    audio.volume = 1.0;
     activeVoiceAudio = audio;
     const playPromise = audio.play();
     if (playPromise && typeof playPromise.catch === 'function') {
