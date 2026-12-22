@@ -20,6 +20,7 @@ import ModalPortal from '@/components/ModalPortal';
 import DirectTeacherChat from '@/components/DirectTeacherChat';
 import ClassGroupChat from '@/components/ClassGroupChat';
 import {
+  BOT_AVATAR_URL,
   BOT_SENDER_ID,
   BOT_SENDER_NAME,
   detectProfanity,
@@ -896,12 +897,26 @@ export default function PesanPage() {
                       </span>
                     </div>
                   )}
-                  <div className="flex justify-center my-1.5">
-                    <div className="max-w-[92%] sm:max-w-[78%] rounded-2xl px-3.5 py-2.5 bg-amber-50/95 border border-amber-200 text-amber-950 shadow-2xs text-center space-y-1">
-                      <span className="inline-block text-[10px] font-black uppercase tracking-wider bg-amber-200/80 text-amber-900 px-2 py-0.5 rounded-full">
-                        🤖 {BOT_SENDER_NAME}
-                      </span>
-                      <p className="text-xs font-semibold leading-relaxed">{msg.text}</p>
+                  <div className="flex items-end gap-2 justify-start my-1.5">
+                    <div className="w-8 h-8 rounded-full bg-white border-2 border-purple-200 shadow-xs p-1 flex items-center justify-center shrink-0 overflow-hidden">
+                      <img
+                        src={BOT_AVATAR_URL}
+                        alt={BOT_SENDER_NAME}
+                        className="w-full h-full object-contain"
+                      />
+                    </div>
+                    <div className="max-w-[82%] sm:max-w-[68%] rounded-2xl rounded-bl-xs px-3.5 py-2.5 bg-purple-50/95 border border-purple-200/90 text-slate-800 shadow-2xs space-y-1">
+                      <div className="flex items-center gap-1.5">
+                        <span className="text-[11px] font-extrabold text-[#5A29D6]">
+                          {BOT_SENDER_NAME}
+                        </span>
+                        <span className="text-[9px] font-bold px-1.5 py-0.2 rounded-full bg-purple-100 text-[#5A29D6]">
+                          Asisten TPQ
+                        </span>
+                      </div>
+                      <p className="text-xs sm:text-sm leading-relaxed text-slate-700">
+                        {msg.text}
+                      </p>
                     </div>
                   </div>
                 </React.Fragment>
@@ -1157,13 +1172,20 @@ export default function PesanPage() {
 
       {/* Full-width Bottom Input Bar (or Mute Banner when muted by Bot) */}
       {muteStatus.isMuted ? (
-        <div className="bg-amber-50 border-t border-amber-200 px-4 py-3 text-center shrink-0">
-          <p className="text-xs font-extrabold text-amber-900">
-            🔇 Akun Anda dibisukan oleh {BOT_SENDER_NAME}
-          </p>
-          <p className="text-[11px] font-semibold text-amber-700 mt-0.5">
-            Anda dapat mengirim pesan lagi pada pukul {muteStatus.untilTimeLabel} (sisa {muteStatus.remainingLabel}).
-          </p>
+        <div className="bg-purple-50 border-t border-purple-200 px-4 py-3 flex items-center justify-center gap-2.5 shrink-0">
+          <img
+            src={BOT_AVATAR_URL}
+            alt={BOT_SENDER_NAME}
+            className="w-7 h-7 rounded-full bg-white p-0.5 border border-purple-200 object-contain shrink-0"
+          />
+          <div className="text-left">
+            <p className="text-xs font-extrabold text-[#2E0B85]">
+              Chat kamu sedang diistirahatkan dulu oleh {BOT_SENDER_NAME} 🌿
+            </p>
+            <p className="text-[11px] font-semibold text-slate-600">
+              Bisa kirim pesan lagi pukul {muteStatus.untilTimeLabel} (sisa {muteStatus.remainingLabel}).
+            </p>
+          </div>
         </div>
       ) : (
       <form

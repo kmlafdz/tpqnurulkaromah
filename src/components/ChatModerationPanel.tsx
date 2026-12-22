@@ -124,7 +124,7 @@ export default function ChatModerationPanel() {
           </div>
           <div>
             <h3 className="text-base font-black text-[#2E0B85]">
-              Bot Penjaga Chat (Filter Kata Kasar &amp; Mute 5 Jam)
+              Nurul — Asisten Moderasi Chat (Filter Kata Kasar &amp; Mute 5 Jam)
             </h3>
             <p className="text-xs text-slate-500">
               Menyortir kata kasar otomatis di Grup TPQ &amp; Grup Kelas Santri (Wali &amp; Santri). 3× dalam 1 hari = mute 5 jam.

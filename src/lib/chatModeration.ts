@@ -3,7 +3,8 @@ import { db } from '@/lib/firebase';
 import type { UserRole } from '@/store/authStore';
 
 export const BOT_SENDER_ID = 'bot_tpq';
-export const BOT_SENDER_NAME = 'Bot Penjaga TPQ';
+export const BOT_SENDER_NAME = 'Nurul';
+export const BOT_AVATAR_URL = '/logo_tpq.png';
 export const MAX_DAILY_STRIKES = 3;
 export const MUTE_DURATION_MS = 5 * 60 * 60 * 1000; // 5 jam
 
@@ -202,8 +203,10 @@ export async function recordChatViolation(params: {
     : '';
 
   const botMessageText = isMutedNow
-    ? `🔇 Pesan dari ${params.displayName} dihapus otomatis karena mengandung kata tidak pantas (Pelanggaran ${nextCount}/${MAX_DAILY_STRIKES} hari ini). Akun dibisukan selama 5 jam hingga pukul ${untilLabel} WIB. Mari jaga adab berbicara di lingkungan TPQ.`
-    : `⚠️ Pesan dari ${params.displayName} dihapus otomatis karena mengandung kata tidak pantas (Peringatan ${nextCount}/${MAX_DAILY_STRIKES} hari ini). Jika mencapai 3× hari ini, akun akan dibisukan selama 5 jam.`;
+    ? `Mohon maaf ya ${params.displayName} 🙏 Pesannya barusan Nurul hapus karena sudah 3 kali hari ini ada kata yang kurang pantas. Untuk sementara, chat-nya Nurul istirahatkan dulu 5 jam sampai pukul ${untilLabel} WIB ya. Nanti kita ngobrol lagi dengan bahasa yang lebih baik 🌿`
+    : nextCount === 2
+      ? `Eh, ${params.displayName} 🙏 Pesannya Nurul hapus lagi ya karena masih ada kata yang kurang baik. Hati-hati ya, satu kali lagi hari ini Nurul izin istirahatkan dulu chat-nya selama 5 jam (Pengingat 2/3 hari ini).`
+      : `Assalamu'alaikum ${params.displayName} 😊 Pesannya barusan Nurul hapus dulu ya karena ada kata yang kurang pantas. Yuk kita jaga ucapan bareng-bareng biar obrolan di TPQ tetap adem! (Pengingat 1/3 hari ini)`;
 
   return {
     strikeCount: nextCount,
