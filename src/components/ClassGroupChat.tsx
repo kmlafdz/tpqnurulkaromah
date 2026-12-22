@@ -18,6 +18,16 @@ import { useAlertConfirm } from '@/components/AlertConfirm';
 import ModalPortal from '@/components/ModalPortal';
 import { compressQuestionImage } from '@/lib/examTypes';
 import {
+  BOT_SENDER_ID,
+  BOT_SENDER_NAME,
+  detectProfanity,
+  getMuteStatus,
+  isRoleModerated,
+  recordChatViolation,
+  type ChatModerationConfig,
+  type UserModerationRecord,
+} from '@/lib/chatModeration';
+import {
   Copy,
   ImagePlus,
   Loader2,
@@ -47,6 +57,7 @@ export interface ClassGroupMessage {
   imageDataUrl?: string;
   replyTo?: ClassMessageReply;
   editedAt?: string;
+  isBot?: boolean;
   createdAt: string;
 }
 
@@ -112,6 +123,48 @@ export default function ClassGroupChat({
   const [replyingTo, setReplyingTo] = useState<ClassGroupMessage | null>(null);
   const [editingMsg, setEditingMsg] = useState<ClassGroupMessage | null>(null);
   const [actionMenuMsg, setActionMenuMsg] = useState<ClassGroupMessage | null>(null);
+
+  // Bot Moderation state (Grup Kelas Santri)
+  const [modConfig, setModConfig] = useState<ChatModerationConfig>({ enabled: true, customWords: [] });
+  const [myModRecord, setMyModRecord] = useState<UserModerationRecord | null>(null);
+  const [, setMuteTick] = useState(0);
+
+  useEffect(() => {
+    const unsubCfg = onSnapshot(
+      doc(db, 'settings', 'chat_moderation'),
+      (snap) => {
+        if (snap.exists()) {
+          const d = snap.data();
+          setModConfig({
+            enabled: d.enabled !== false,
+            customWords: Array.isArray(d.customWords) ? d.customWords : [],
+          });
+        }
+      },
+      () => {}
+    );
+    return () => unsubCfg();
+  }, []);
+
+  useEffect(() => {
+    if (!currentId || !isRoleModerated(currentRole)) return;
+    const unsubMod = onSnapshot(
+      doc(db, 'chat_moderation', currentId),
+      (snap) => {
+        setMyModRecord(snap.exists() ? (snap.data() as UserModerationRecord) : null);
+      },
+      () => {}
+    );
+    const interval = window.setInterval(() => setMuteTick((t) => t + 1), 30000);
+    return () => {
+      unsubMod();
+      window.clearInterval(interval);
+    };
+  }, [currentId, currentRole]);
+
+  const muteStatus = isRoleModerated(currentRole)
+    ? getMuteStatus(myModRecord)
+    : { isMuted: false, mutedUntilMs: 0, untilTimeLabel: '', remainingLabel: '' };
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
@@ -254,6 +307,53 @@ export default function ClassGroupChat({
     e.preventDefault();
     const trimmed = messageInput.trim();
     if ((!trimmed && !pendingImage) || sending || !className) return;
+
+    // Bot Moderation check (applies to Santri & Wali; Admin & Guru exempt)
+    if (modConfig.enabled && isRoleModerated(currentRole)) {
+      const liveMute = getMuteStatus(myModRecord);
+      if (liveMute.isMuted) {
+        showAlert(
+          'Akun Dibisukan Sementara',
+          `Kamu sedang di-mute oleh ${BOT_SENDER_NAME} hingga ${liveMute.untilTimeLabel} (sisa ${liveMute.remainingLabel}).`,
+          'warning'
+        );
+        return;
+      }
+
+      if (trimmed && detectProfanity(trimmed, modConfig.customWords)) {
+        setSending(true);
+        try {
+          if (editingMsg) {
+            await deleteDoc(doc(db, 'class_group_messages', editingMsg.id)).catch(() => {});
+          }
+          const res = await recordChatViolation({
+            username: currentId,
+            displayName: myName || currentId,
+            role: currentRole,
+            roomLabel: `Grup ${className}`,
+          });
+          const botMsgId = `cbot_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+          await setDoc(doc(db, 'class_group_messages', botMsgId), {
+            className,
+            senderId: BOT_SENDER_ID,
+            senderName: BOT_SENDER_NAME,
+            senderRole: 'admin',
+            isBot: true,
+            text: res.botMessageText,
+            createdAt: new Date().toISOString(),
+          });
+          setMessageInput('');
+          setPendingImage(null);
+          setReplyingTo(null);
+          setEditingMsg(null);
+        } catch (err) {
+          console.error('[BotModeration] class chat error:', err);
+        } finally {
+          setSending(false);
+        }
+        return;
+      }
+    }
 
     // Handle Edit mode
     if (editingMsg) {
@@ -440,13 +540,36 @@ export default function ClassGroupChat({
           ) : (
             messages.map((msg, idx) => {
               const isMine = msg.senderId === currentId;
+              const isBotMsg = msg.isBot || msg.senderId === BOT_SENDER_ID;
               const isTeacherMsg = msg.senderRole === 'teacher';
               const prevMsg = idx > 0 ? messages[idx - 1] : null;
               const dayLabel = formatDayLabel(msg.createdAt);
               const prevDayLabel = prevMsg ? formatDayLabel(prevMsg.createdAt) : '';
               const showDateDivider = dayLabel !== prevDayLabel;
               const showSenderHeader =
-                !isMine && (!prevMsg || prevMsg.senderId !== msg.senderId || showDateDivider);
+                !isMine && !isBotMsg && (!prevMsg || prevMsg.senderId !== msg.senderId || showDateDivider);
+
+              if (isBotMsg) {
+                return (
+                  <React.Fragment key={msg.id}>
+                    {showDateDivider && dayLabel && (
+                      <div className="flex justify-center my-2">
+                        <span className="text-[10px] font-bold text-slate-500 bg-white/85 px-3 py-1 rounded-full border border-slate-200/80 shadow-2xs">
+                          {dayLabel}
+                        </span>
+                      </div>
+                    )}
+                    <div className="flex justify-center my-1.5">
+                      <div className="max-w-[92%] sm:max-w-[78%] rounded-2xl px-3.5 py-2.5 bg-amber-50/95 border border-amber-200 text-amber-950 shadow-2xs text-center space-y-1">
+                        <span className="inline-block text-[10px] font-black uppercase tracking-wider bg-amber-200/80 text-amber-900 px-2 py-0.5 rounded-full">
+                          🤖 {BOT_SENDER_NAME}
+                        </span>
+                        <p className="text-xs font-semibold leading-relaxed">{msg.text}</p>
+                      </div>
+                    </div>
+                  </React.Fragment>
+                );
+              }
 
               return (
                 <React.Fragment key={msg.id}>
@@ -604,7 +727,17 @@ export default function ClassGroupChat({
         </div>
       )}
 
-      {/* Message Input Bar */}
+      {/* Message Input Bar (or Mute Lock Banner) */}
+      {muteStatus.isMuted ? (
+        <div className="bg-amber-50 border-t border-amber-200 px-4 py-3 text-center shrink-0 z-10">
+          <p className="text-xs font-extrabold text-amber-900">
+            🔇 Akunmu dibisukan oleh {BOT_SENDER_NAME}
+          </p>
+          <p className="text-[11px] font-semibold text-amber-700 mt-0.5">
+            Kamu bisa mengirim pesan lagi pada pukul {muteStatus.untilTimeLabel} (sisa {muteStatus.remainingLabel}).
+          </p>
+        </div>
+      ) : (
       <form
         onSubmit={handleSend}
         className="bg-white border-t border-slate-200 px-2.5 sm:px-4 py-2 flex items-center gap-2 shrink-0 z-10"
@@ -647,6 +780,7 @@ export default function ClassGroupChat({
           {sending ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
         </button>
       </form>
+      )}
 
       {/* Hold-Action Menu & Lightbox inside ModalPortal */}
       <ModalPortal>

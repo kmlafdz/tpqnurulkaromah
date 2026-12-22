@@ -12,6 +12,7 @@ import { useAlertConfirm } from '@/components/AlertConfirm';
 import ImageCropperLandscape from '@/components/ImageCropperLandscape';
 import AccountSwitcher from '@/components/AccountSwitcher';
 import AppInfoCard from '@/components/AppInfoCard';
+import ChatModerationPanel from '@/components/ChatModerationPanel';
 import { useAuthStore } from '@/store/authStore';
 import { uploadFileToCloudinary } from '@/lib/cloudinaryUpload';
 import { signInWithVirtualAuth, syncCurrentAuthPassword, getHomePathForRole } from '@/lib/authHelper';
@@ -1486,6 +1487,9 @@ export default function Pengaturan() {
           </Card>
         </div>
       )}
+
+      {/* Bot Moderasi Chat (Filter Kata Kasar & Unmute) */}
+      <ChatModerationPanel />
 
       {/* App & Developer Info (Mobile & Desktop) */}
       <AppInfoCard />

@@ -19,6 +19,16 @@ import { useAlertConfirm } from '@/components/AlertConfirm';
 import ModalPortal from '@/components/ModalPortal';
 import DirectTeacherChat from '@/components/DirectTeacherChat';
 import ClassGroupChat from '@/components/ClassGroupChat';
+import {
+  BOT_SENDER_ID,
+  BOT_SENDER_NAME,
+  detectProfanity,
+  getMuteStatus,
+  isRoleModerated,
+  recordChatViolation,
+  type ChatModerationConfig,
+  type UserModerationRecord,
+} from '@/lib/chatModeration';
 import { compressQuestionImage } from '@/lib/examTypes';
 import {
   Copy,
@@ -51,6 +61,7 @@ interface GroupMessage {
   taggedParentIds?: string[];
   replyTo?: GroupMessageReply;
   editedAt?: string;
+  isBot?: boolean;
   createdAt: string;
 }
 
@@ -139,6 +150,48 @@ export default function PesanPage() {
 
   const [chatTab, setChatTab] = useState<'group' | 'direct' | 'class_group'>('group');
   const [directUnreadCount, setDirectUnreadCount] = useState(0);
+
+  // Bot Moderation state (Grup TPQ)
+  const [modConfig, setModConfig] = useState<ChatModerationConfig>({ enabled: true, customWords: [] });
+  const [myModRecord, setMyModRecord] = useState<UserModerationRecord | null>(null);
+  const [, setMuteTick] = useState(0);
+
+  useEffect(() => {
+    const unsubCfg = onSnapshot(
+      doc(db, 'settings', 'chat_moderation'),
+      (snap) => {
+        if (snap.exists()) {
+          const d = snap.data();
+          setModConfig({
+            enabled: d.enabled !== false,
+            customWords: Array.isArray(d.customWords) ? d.customWords : [],
+          });
+        }
+      },
+      () => {}
+    );
+    return () => unsubCfg();
+  }, []);
+
+  useEffect(() => {
+    if (!currentId || !isRoleModerated(currentRole)) return;
+    const unsubMod = onSnapshot(
+      doc(db, 'chat_moderation', currentId),
+      (snap) => {
+        setMyModRecord(snap.exists() ? (snap.data() as UserModerationRecord) : null);
+      },
+      () => {}
+    );
+    const interval = window.setInterval(() => setMuteTick((t) => t + 1), 30000);
+    return () => {
+      unsubMod();
+      window.clearInterval(interval);
+    };
+  }, [currentId, currentRole]);
+
+  const muteStatus = isRoleModerated(currentRole)
+    ? getMuteStatus(myModRecord)
+    : { isMuted: false, mutedUntilMs: 0, untilTimeLabel: '', remainingLabel: '' };
 
   // Live unread count for private Teacher <-> Parent chat tab
   useEffect(() => {
@@ -515,6 +568,52 @@ export default function PesanPage() {
     const text = messageInput.trim();
     const imgToSend = pendingImage;
 
+    // Bot Moderation check (applies to Wali & Santri; Admin & Guru exempt)
+    if (modConfig.enabled && isRoleModerated(currentRole)) {
+      const liveMute = getMuteStatus(myModRecord);
+      if (liveMute.isMuted) {
+        showAlert(
+          'Akun Dibisukan Sementara',
+          `Anda sedang di-mute oleh ${BOT_SENDER_NAME} hingga ${liveMute.untilTimeLabel} (sisa ${liveMute.remainingLabel}).`,
+          'warning'
+        );
+        return;
+      }
+
+      if (text && detectProfanity(text, modConfig.customWords)) {
+        setSending(true);
+        try {
+          if (editingMsg) {
+            await deleteDoc(doc(db, 'group_messages', editingMsg.id)).catch(() => {});
+          }
+          const res = await recordChatViolation({
+            username: currentId,
+            displayName: myDisplayName || currentId,
+            role: currentRole,
+            roomLabel: 'Grup TPQ',
+          });
+          const botMsgId = `bot_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+          await setDoc(doc(db, 'group_messages', botMsgId), {
+            senderId: BOT_SENDER_ID,
+            senderName: BOT_SENDER_NAME,
+            senderRole: 'admin',
+            isBot: true,
+            text: res.botMessageText,
+            createdAt: new Date().toISOString(),
+          });
+          setMessageInput('');
+          setPendingImage(null);
+          setReplyingTo(null);
+          setEditingMsg(null);
+        } catch (err) {
+          console.error('[BotModeration] error:', err);
+        } finally {
+          setSending(false);
+        }
+        return;
+      }
+    }
+
     // Handle Edit Mode (max 5 minutes)
     if (editingMsg) {
       if (!canEditMessage(editingMsg, currentId)) {
@@ -778,13 +877,36 @@ export default function PesanPage() {
         ) : (
           messages.map((msg, idx) => {
             const isMine = msg.senderId === currentId;
+            const isBotMsg = msg.isBot || msg.senderId === BOT_SENDER_ID;
             const roleStyle = getRoleStyle(msg.senderRole);
             const prevMsg = idx > 0 ? messages[idx - 1] : null;
             const dayLabel = formatDayLabel(msg.createdAt);
             const prevDayLabel = prevMsg ? formatDayLabel(prevMsg.createdAt) : '';
             const showDateDivider = dayLabel !== prevDayLabel;
             const showSenderHeader =
-              !isMine && (!prevMsg || prevMsg.senderId !== msg.senderId || showDateDivider);
+              !isMine && !isBotMsg && (!prevMsg || prevMsg.senderId !== msg.senderId || showDateDivider);
+
+            if (isBotMsg) {
+              return (
+                <React.Fragment key={msg.id}>
+                  {showDateDivider && dayLabel && (
+                    <div className="flex justify-center my-2">
+                      <span className="text-[10px] font-bold text-slate-500 bg-white/85 px-3 py-1 rounded-full border border-slate-200/80 shadow-2xs">
+                        {dayLabel}
+                      </span>
+                    </div>
+                  )}
+                  <div className="flex justify-center my-1.5">
+                    <div className="max-w-[92%] sm:max-w-[78%] rounded-2xl px-3.5 py-2.5 bg-amber-50/95 border border-amber-200 text-amber-950 shadow-2xs text-center space-y-1">
+                      <span className="inline-block text-[10px] font-black uppercase tracking-wider bg-amber-200/80 text-amber-900 px-2 py-0.5 rounded-full">
+                        🤖 {BOT_SENDER_NAME}
+                      </span>
+                      <p className="text-xs font-semibold leading-relaxed">{msg.text}</p>
+                    </div>
+                  </div>
+                </React.Fragment>
+              );
+            }
 
             return (
               <React.Fragment key={msg.id}>
@@ -1033,7 +1155,17 @@ export default function PesanPage() {
         </div>
       )}
 
-      {/* Full-width Bottom Input Bar */}
+      {/* Full-width Bottom Input Bar (or Mute Banner when muted by Bot) */}
+      {muteStatus.isMuted ? (
+        <div className="bg-amber-50 border-t border-amber-200 px-4 py-3 text-center shrink-0">
+          <p className="text-xs font-extrabold text-amber-900">
+            🔇 Akun Anda dibisukan oleh {BOT_SENDER_NAME}
+          </p>
+          <p className="text-[11px] font-semibold text-amber-700 mt-0.5">
+            Anda dapat mengirim pesan lagi pada pukul {muteStatus.untilTimeLabel} (sisa {muteStatus.remainingLabel}).
+          </p>
+        </div>
+      ) : (
       <form
         onSubmit={handleSendMessage}
         className="bg-white border-t border-slate-200 px-3 sm:px-5 py-3 flex items-center gap-1.5 sm:gap-2 shrink-0"
@@ -1080,6 +1212,7 @@ export default function PesanPage() {
           <span className="hidden sm:inline">Kirim</span>
         </button>
       </form>
+      )}
 
       {/* Bubble Hold / Long-Press Action Popup */}
       <ModalPortal>

@@ -98,6 +98,11 @@ service cloud.firestore {
       allow read, write: if isSignedIn();
     }
 
+    // ── Chat Moderation Bot (Strikes & 5-Hour Mute) ────────────────────────
+    match /chat_moderation/{docId} {
+      allow read, write: if isSignedIn();
+    }
+
     // ── Group Chat (Pesan Grup Semua User) ────────────────────────────────
     match /group_messages/{docId} {
       allow read, delete: if isSignedIn();
