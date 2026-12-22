@@ -1,6 +1,8 @@
 import { useRef, useState, useEffect } from 'react';
+import { motion } from 'framer-motion';
 import { QRCodeCanvas } from 'qrcode.react';
 import html2canvas from 'html2canvas';
+import { jsPDF } from 'jspdf';
 import { doc, getDoc } from 'firebase/firestore';
 import { db } from '@/lib/firebase';
 import { Button } from '@/components/ui/button';
@@ -42,7 +44,8 @@ export default function IDCard({ id, name, role, subText, photoUrl }: IDCardProp
   const [activeSide, setActiveSide] = useState<'FRONT' | 'BACK'>('FRONT');
   const [localPhotoUrl, setLocalPhotoUrl] = useState<string | undefined>(undefined);
   const [photoLoading, setPhotoLoading] = useState<boolean>(false);
-  const [downloadingSide, setDownloadingSide] = useState<'FRONT' | 'BACK' | null>(null);
+  const [downloadingPdf, setDownloadingPdf] = useState<boolean>(false);
+  const swipeRef = useRef<{ startX: number; startY: number; flipped: boolean } | null>(null);
   const [meta, setMeta] = useState<SystemCardMeta>(DEFAULT_META);
   const [windowWidth, setWindowWidth] = useState(
     typeof window !== 'undefined' ? window.innerWidth : 375
@@ -118,40 +121,73 @@ export default function IDCard({ id, name, role, subText, photoUrl }: IDCardProp
     };
   }, [photoUrl]);
 
-  const dataURLToBlob = (dataURL: string) => {
-    const parts = dataURL.split(';base64,');
-    const contentType = parts[0].split(':')[1];
-    const raw = window.atob(parts[1]);
-    const uInt8Array = new Uint8Array(raw.length);
-    for (let i = 0; i < raw.length; ++i) {
-      uInt8Array[i] = raw.charCodeAt(i);
+  const handleDownloadPdf = async () => {
+    if (!frontCaptureRef.current || !backCaptureRef.current) return;
+
+    setDownloadingPdf(true);
+    try {
+      const [frontCanvas, backCanvas] = await Promise.all([
+        html2canvas(frontCaptureRef.current, {
+          scale: 3,
+          useCORS: true,
+          backgroundColor: '#FFFFFF',
+          logging: false,
+        }),
+        html2canvas(backCaptureRef.current, {
+          scale: 3,
+          useCORS: true,
+          backgroundColor: '#FFFFFF',
+          logging: false,
+        }),
+      ]);
+
+      const frontDataUrl = frontCanvas.toDataURL('image/png');
+      const backDataUrl = backCanvas.toDataURL('image/png');
+
+      // Standard CR80 Portrait dimensions (53.98mm x 85.6mm), 2 pages: Front + Back
+      const cardW = 53.98;
+      const cardH = 85.6;
+      const pdf = new jsPDF({
+        orientation: 'portrait',
+        unit: 'mm',
+        format: [cardW, cardH],
+      });
+
+      pdf.addImage(frontDataUrl, 'PNG', 0, 0, cardW, cardH, undefined, 'FAST');
+      pdf.addPage([cardW, cardH], 'portrait');
+      pdf.addImage(backDataUrl, 'PNG', 0, 0, cardW, cardH, undefined, 'FAST');
+
+      const pdfBlob = pdf.output('blob');
+      const safeName = (name || 'TPQ').replace(/[^a-zA-Z0-9_-]+/g, '_');
+      await downloadBlobOrDataUrl(pdfBlob, `ID_Card_${role}_${safeName}.pdf`, 'application/pdf');
+    } catch (error) {
+      console.error('Error generating ID card PDF:', error);
+      await showAlert('Kesalahan', 'Gagal membuat atau mengunduh PDF ID Card', 'error');
+    } finally {
+      setDownloadingPdf(false);
     }
-    return new Blob([uInt8Array], { type: contentType });
   };
 
-  const handleDownloadSide = async (side: 'FRONT' | 'BACK') => {
-    const targetEl = side === 'FRONT' ? frontCaptureRef.current : backCaptureRef.current;
-    if (!targetEl) return;
+  // Horizontal slide/swipe gesture on the card to flip between Front & Back
+  const handleCardPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    e.stopPropagation();
+    swipeRef.current = { startX: e.clientX, startY: e.clientY, flipped: false };
+  };
 
-    setDownloadingSide(side);
-    try {
-      const canvas = await html2canvas(targetEl, {
-        scale: 3,
-        useCORS: true,
-        backgroundColor: null,
-        logging: false,
-      });
-      const dataUrl = canvas.toDataURL('image/png');
-      const blob = dataURLToBlob(dataUrl);
-      const safeName = (name || 'TPQ').replace(/[^a-zA-Z0-9_-]+/g, '_');
-      const sideLabel = side === 'FRONT' ? 'Depan' : 'Belakang';
-      await downloadBlobOrDataUrl(blob, `ID_Card_${role}_${safeName}_${sideLabel}.png`, 'image/png');
-    } catch (error) {
-      console.error('Error generating ID card:', error);
-      await showAlert('Kesalahan', 'Gagal membuat atau mengunduh ID Card', 'error');
-    } finally {
-      setDownloadingSide(null);
+  const handleCardPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    const st = swipeRef.current;
+    if (!st || st.flipped) return;
+    const dx = e.clientX - st.startX;
+    const dy = e.clientY - st.startY;
+    if (Math.abs(dx) >= 34 && Math.abs(dx) > Math.abs(dy) * 1.1) {
+      e.stopPropagation();
+      st.flipped = true;
+      setActiveSide((prev) => (prev === 'FRONT' ? 'BACK' : 'FRONT'));
     }
+  };
+
+  const handleCardPointerUp = () => {
+    swipeRef.current = null;
   };
 
   const isTeacher = role === 'GURU';
@@ -689,36 +725,78 @@ export default function IDCard({ id, name, role, subText, photoUrl }: IDCardProp
         </button>
       </div>
 
-      {/* Responsive Preview Wrapper */}
+      {/* Responsive 3D Flip Preview Wrapper (Slide left/right to flip card) */}
       <div
-        className="overflow-hidden flex justify-center w-full"
-        style={{ maxWidth: '324px', height: `${scaledHeight + 8}px` }}
+        onTouchStart={(e) => e.stopPropagation()}
+        onTouchMove={(e) => e.stopPropagation()}
+        onTouchEnd={(e) => e.stopPropagation()}
+        onPointerDown={handleCardPointerDown}
+        onPointerMove={handleCardPointerMove}
+        onPointerUp={handleCardPointerUp}
+        onPointerCancel={handleCardPointerUp}
+        className="flex justify-center w-full cursor-grab active:cursor-grabbing select-none touch-pan-y"
+        style={{ maxWidth: '324px', height: `${scaledHeight + 8}px`, perspective: '1200px' }}
       >
-        <div style={{ transform: `scale(${cardScale})`, transformOrigin: 'top center' }}>
-          {activeSide === 'FRONT' ? renderFrontCard() : renderBackCard()}
+        <div
+          style={{
+            width: '324px',
+            height: '514px',
+            transform: `scale(${cardScale})`,
+            transformOrigin: 'top center',
+          }}
+        >
+          <motion.div
+            animate={{ rotateY: activeSide === 'BACK' ? 180 : 0 }}
+            transition={{ type: 'spring', stiffness: 260, damping: 24 }}
+            style={{
+              width: '324px',
+              height: '514px',
+              position: 'relative',
+              transformStyle: 'preserve-3d',
+            }}
+          >
+            {/* Front Face */}
+            <div
+              style={{
+                position: 'absolute',
+                inset: 0,
+                backfaceVisibility: 'hidden',
+                WebkitBackfaceVisibility: 'hidden',
+              }}
+            >
+              {renderFrontCard()}
+            </div>
+
+            {/* Back Face */}
+            <div
+              style={{
+                position: 'absolute',
+                inset: 0,
+                transform: 'rotateY(180deg)',
+                backfaceVisibility: 'hidden',
+                WebkitBackfaceVisibility: 'hidden',
+              }}
+            >
+              {renderBackCard()}
+            </div>
+          </motion.div>
         </div>
       </div>
 
-      {/* Download Buttons (Front & Back PNG) */}
-      <div className="grid grid-cols-2 gap-2 w-full max-w-[324px]">
+      <p className="text-[11px] font-semibold text-slate-400 text-center -mt-1">
+        ↔ Geser kartu ke kiri / kanan untuk membalik sisi
+      </p>
+
+      {/* Single PDF Download Button (Front & Back combined into 1 CR80 PDF) */}
+      <div className="w-full max-w-[324px]">
         <Button
           type="button"
-          onClick={() => handleDownloadSide('FRONT')}
-          disabled={photoLoading || downloadingSide !== null}
-          className="rounded-xl font-bold py-2.5 text-xs bg-[#6D28D9] hover:bg-[#5B21B6] text-white shadow-md cursor-pointer"
+          onClick={handleDownloadPdf}
+          disabled={photoLoading || downloadingPdf}
+          className="w-full rounded-xl font-bold py-2.5 text-xs bg-[#6D28D9] hover:bg-[#5B21B6] text-white shadow-md cursor-pointer"
         >
           <Download className="w-3.5 h-3.5 mr-1.5" />
-          {downloadingSide === 'FRONT' ? 'Menyimpan...' : 'Unduh Depan'}
-        </Button>
-        <Button
-          type="button"
-          variant="outline"
-          onClick={() => handleDownloadSide('BACK')}
-          disabled={downloadingSide !== null}
-          className="rounded-xl font-bold py-2.5 text-xs border-purple-200 text-[#6D28D9] hover:bg-purple-50 cursor-pointer"
-        >
-          <Download className="w-3.5 h-3.5 mr-1.5" />
-          {downloadingSide === 'BACK' ? 'Menyimpan...' : 'Unduh Belakang'}
+          {downloadingPdf ? 'Menyiapkan PDF Depan & Belakang...' : 'Unduh Kartu (PDF Depan & Belakang)'}
         </Button>
       </div>
     </div>
