@@ -10,6 +10,7 @@ const ALLOWED_ORIGINS = new Set([
   'https://tpqnurulkaromah.my.id',
   'https://tpqnurulkaromahvsj.web.app',
   'https://tpqnurulkaromahvsj.firebaseapp.com',
+  'https://tpq-nurul-karomah.kemzkun.workers.dev',
   'http://tauri.localhost',
   'https://tauri.localhost',
   'http://localhost:5173',
@@ -22,7 +23,7 @@ function getCorsHeaders(request) {
   return {
     'Access-Control-Allow-Origin': allowOrigin,
     'Access-Control-Allow-Methods': 'POST, OPTIONS',
-    'Access-Control-Allow-Headers': 'Content-Type, X-TPQ-Secret, Authorization',
+    'Access-Control-Allow-Headers': 'Content-Type, X-TPQ-Secret, Authorization, X-Active-Account',
     Vary: 'Origin',
   };
 }
@@ -361,6 +362,26 @@ async function handleWalletRoute(pathname, request, env, corsHeaders) {
   const body = await request.json().catch(() => ({}));
   const nowIso = new Date().toISOString();
   const todayWib = getWibDateStr(0).ymd;
+  const activeAccountHeader = String(request.headers.get('X-Active-Account') || '').trim();
+
+  // Resolve target parent studentId for parent-facing wallet endpoints.
+  // Supports both direct parent login and Admin who switched to a linked parent sub-account.
+  const resolveParentTargetId = async () => {
+    if (actor.role === 'parent') {
+      return actor.username;
+    }
+    if (actor.role === 'admin' && activeAccountHeader) {
+      const upper = activeAccountHeader.toUpperCase();
+      let targetUser = await getFirestoreDoc(projectId, accessToken, `users/${upper}`);
+      if (!targetUser) {
+        targetUser = await queryFirestoreByField(projectId, accessToken, 'users', 'username', upper);
+      }
+      if (targetUser && targetUser.role === 'parent' && targetUser.isActive !== false) {
+        return String(targetUser.username || upper);
+      }
+    }
+    return null;
+  };
 
   const ensureWalletDoc = async (studentId) => {
     const existing = await getFirestoreDoc(projectId, accessToken, `wallets/${studentId}`);
@@ -429,10 +450,17 @@ async function handleWalletRoute(pathname, request, env, corsHeaders) {
 
   // 1. Accept Closed-Loop ToS (Parent only)
   if (pathname === '/wallet/accept-tos') {
-    if (actor.role !== 'parent') {
-      return jsonResp({ error: 'Dompet Saldo Titipan hanya tersedia untuk Wali Santri.' }, 403, corsHeaders);
+    const studentId = await resolveParentTargetId();
+    if (!studentId) {
+      return jsonResp(
+        {
+          error:
+            'Dompet Saldo Titipan hanya tersedia untuk Wali Santri. Jika Anda berpindah akun, silakan login langsung atau tautkan ulang akun Wali Santri.',
+        },
+        403,
+        corsHeaders
+      );
     }
-    const studentId = actor.username;
     await ensureWalletDoc(studentId);
     await patchFirestoreDoc(
       accessToken,
@@ -449,10 +477,10 @@ async function handleWalletRoute(pathname, request, env, corsHeaders) {
 
   // 2. Set or Update 6-Digit Transaction PIN (Parent only)
   if (pathname === '/wallet/set-pin') {
-    if (actor.role !== 'parent') {
+    const studentId = await resolveParentTargetId();
+    if (!studentId) {
       return jsonResp({ error: 'Hanya Wali Santri yang dapat mengatur PIN dompet.' }, 403, corsHeaders);
     }
-    const studentId = actor.username;
     const newPin = String(body.pin || '').trim();
     const oldPin = String(body.oldPin || '').trim();
     if (!/^\d{6}$/.test(newPin)) {
@@ -481,10 +509,10 @@ async function handleWalletRoute(pathname, request, env, corsHeaders) {
 
   // 3. Submit Manual Top-Up Request (Parent only)
   if (pathname === '/wallet/topup-request') {
-    if (actor.role !== 'parent') {
+    const studentId = await resolveParentTargetId();
+    if (!studentId) {
       return jsonResp({ error: 'Hanya Wali Santri yang dapat mengajukan isi saldo.' }, 403, corsHeaders);
     }
-    const studentId = actor.username;
     const amount = Math.round(Number(body.amount || 0));
     const method = String(body.method || 'TRANSFER_BANK').trim();
     const proofUrl = String(body.proofUrl || '').trim();
@@ -611,10 +639,10 @@ async function handleWalletRoute(pathname, request, env, corsHeaders) {
 
   // 5. Pay Existing Bill (SPP / Custom) Using Wallet Balance (Parent + PIN)
   if (pathname === '/wallet/pay-bill') {
-    if (actor.role !== 'parent') {
+    const studentId = await resolveParentTargetId();
+    if (!studentId) {
       return jsonResp({ error: 'Hanya Wali Santri yang dapat membayar tagihan dari dompet.' }, 403, corsHeaders);
     }
-    const studentId = actor.username;
     const billId = String(body.billId || '').trim();
     const idempotencyKey = String(body.idempotencyKey || billId).replace(/[^a-zA-Z0-9_-]/g, '');
     if (!billId) return jsonResp({ error: 'ID tagihan tidak valid.' }, 400, corsHeaders);
@@ -694,10 +722,10 @@ async function handleWalletRoute(pathname, request, env, corsHeaders) {
 
   // 6. Pay Voluntary Kas / Infaq TPQ Using Wallet Balance (Parent + PIN)
   if (pathname === '/wallet/pay-kas') {
-    if (actor.role !== 'parent') {
+    const studentId = await resolveParentTargetId();
+    if (!studentId) {
       return jsonResp({ error: 'Hanya Wali Santri yang dapat menyetor Kas/Infaq dari dompet.' }, 403, corsHeaders);
     }
-    const studentId = actor.username;
     const amount = Math.round(Number(body.amount || 0));
     const title = String(body.title || 'Kas / Infaq TPQ Nurul Karomah').trim().slice(0, 120);
     const idempotencyKey = String(body.idempotencyKey || `kas_${Date.now()}`).replace(/[^a-zA-Z0-9_-]/g, '');

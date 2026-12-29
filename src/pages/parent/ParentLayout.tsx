@@ -479,7 +479,7 @@ export default function ParentLayout() {
               initial={{ x: '100%' }}
               animate={{ x: 0 }}
               exit={{ x: '100%' }}
-              transition={{ duration: 0.28, ease: [0.32, 0.72, 0, 1] }}
+              transition={{ duration: 0.18, ease: [0.32, 0.72, 0, 1] }}
               className="fixed inset-0 md:left-64 z-50 bg-gray-50 flex flex-col overflow-hidden shadow-2xl will-change-transform"
             >
               <div className="flex-1 overflow-y-auto overflow-x-hidden no-scrollbar">

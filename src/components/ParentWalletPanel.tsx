@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { collection, doc, onSnapshot, query, where } from 'firebase/firestore';
 import { db } from '@/lib/firebase';
 import { useAuthStore } from '@/store/authStore';
@@ -84,13 +84,16 @@ export default function ParentWalletPanel({
   const [kasTitle, setKasTitle] = useState('Infaq / Kas TPQ Nurul Karomah');
   const [kasPin, setKasPin] = useState('');
 
+  const onBalanceChangeRef = useRef(onWalletBalanceChange);
+  onBalanceChangeRef.current = onWalletBalanceChange;
+
   useEffect(() => {
     if (!studentId) return;
     const unsubW = onSnapshot(doc(db, 'wallets', studentId), (snap) => {
       const data = snap.exists() ? (snap.data() as WalletDoc) : null;
       setWallet(data);
       const ready = Boolean(data?.tosAccepted && data?.pinHash);
-      onWalletBalanceChange?.(Number(data?.balance || 0), ready);
+      onBalanceChangeRef.current?.(Number(data?.balance || 0), ready);
     });
 
     const unsubL = onSnapshot(
@@ -118,7 +121,7 @@ export default function ParentWalletPanel({
       unsubL();
       unsubR();
     };
-  }, [studentId, onWalletBalanceChange]);
+  }, [studentId]);
 
   const balance = Number(wallet?.balance || 0);
   const hasTos = Boolean(wallet?.tosAccepted);

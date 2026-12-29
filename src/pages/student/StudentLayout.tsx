@@ -494,7 +494,7 @@ export default function StudentLayout() {
               initial={{ x: '100%' }}
               animate={{ x: 0 }}
               exit={{ x: '100%' }}
-              transition={{ duration: 0.28, ease: [0.32, 0.72, 0, 1] }}
+              transition={{ duration: 0.18, ease: [0.32, 0.72, 0, 1] }}
               className={`fixed inset-0 z-50 flex flex-col overflow-hidden shadow-2xl will-change-transform ${
                 location.pathname === '/santri/game/lari-islami' ||
                 location.pathname === '/santri/game/susun-ayat' ||

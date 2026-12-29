@@ -506,7 +506,7 @@ export default function AdminLayout() {
                 initial={{ x: '100%' }}
                 animate={{ x: 0 }}
                 exit={{ x: '100%' }}
-                transition={{ duration: 0.28, ease: [0.32, 0.72, 0, 1] }}
+                transition={{ duration: 0.18, ease: [0.32, 0.72, 0, 1] }}
                 className="fixed inset-0 z-50 bg-gray-50 flex flex-col overflow-hidden shadow-2xl will-change-transform"
               >
                 <div className="shrink-0 z-30 bg-gradient-to-r from-[#2E0B85] via-[#4A1BA8] to-[#5A29D6] text-white px-4 pt-notch pb-3.5 flex items-center gap-3 shadow-md">

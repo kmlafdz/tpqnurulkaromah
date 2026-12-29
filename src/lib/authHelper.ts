@@ -251,14 +251,56 @@ export async function signInWithVirtualAuth(
   return { status: 'invalid' };
 }
 
-function getSubAccountVerifierAuth() {
-  const existing = getApps().find((a) => a.name === 'sub-auth-verifier');
-  const secondaryApp = existing || initializeApp(firebaseConfig, 'sub-auth-verifier');
-  return getAuth(secondaryApp);
+function getSubAccountAuth(username: string) {
+  const clean = normalizeLoginUsername(username).toLowerCase();
+  const appName = `tpq-sub-${clean}`;
+  const existing = getApps().find((a) => a.name === appName);
+  const subApp = existing || initializeApp(firebaseConfig, appName);
+  return getAuth(subApp);
+}
+
+/**
+ * Returns the best Firebase ID Token for the currently active sub-account.
+ * Uses the primary auth session if it matches activeUsername, otherwise checks
+ * the dedicated persisted secondary Firebase Auth session for that sub-account.
+ */
+export async function getActiveAccountIdToken(activeUsername?: string): Promise<string | null> {
+  const targetEmail = activeUsername ? toVirtualEmail(activeUsername).toLowerCase() : '';
+  const primaryUser = auth.currentUser;
+  if (primaryUser && (!targetEmail || (primaryUser.email || '').toLowerCase() === targetEmail)) {
+    return primaryUser.getIdToken();
+  }
+  if (activeUsername) {
+    try {
+      const subAuth = getSubAccountAuth(activeUsername);
+      if (subAuth.currentUser) {
+        return subAuth.currentUser.getIdToken();
+      }
+      // Wait briefly for IndexedDB persistence hydration if secondary app just initialized
+      const hydratedUser = await new Promise<typeof subAuth.currentUser>((resolve) => {
+        const timer = setTimeout(() => {
+          unsub();
+          resolve(subAuth.currentUser);
+        }, 600);
+        const unsub = onAuthStateChanged(subAuth, (u) => {
+          clearTimeout(timer);
+          unsub();
+          resolve(u);
+        });
+      });
+      if (hydratedUser) {
+        return hydratedUser.getIdToken();
+      }
+    } catch {
+      // Fall back to primary session
+    }
+  }
+  return primaryUser ? primaryUser.getIdToken() : null;
 }
 
 /**
  * Verifies a sub-account's credentials without overwriting the primary Firebase Auth session.
+ * Persists the sub-account's own Firebase Auth session in a named app for secure API calls.
  */
 export async function verifySubAccountCredentials(
   rawUsername: string,
@@ -268,17 +310,22 @@ export async function verifySubAccountCredentials(
   const virtualEmail = toVirtualEmail(searchUsername);
   const authPassword = toAuthPassword(rawPassword);
   const usersRef = collection(db, 'users');
-  const verifierAuth = getSubAccountVerifierAuth();
+  const verifierAuth = getSubAccountAuth(searchUsername);
 
   try {
     await signInWithEmailAndPassword(verifierAuth, virtualEmail, authPassword);
-    await signOut(verifierAuth).catch(() => {});
 
     const snap = await getDocs(query(usersRef, where('username', '==', searchUsername)));
-    if (snap.empty) return { status: 'invalid' };
+    if (snap.empty) {
+      await signOut(verifierAuth).catch(() => {});
+      return { status: 'invalid' };
+    }
     const userDoc = snap.docs[0];
     const data = userDoc.data();
-    if (!data.isActive) return { status: 'inactive' };
+    if (!data.isActive) {
+      await signOut(verifierAuth).catch(() => {});
+      return { status: 'inactive' };
+    }
 
     const role = data.role as AppUserRole;
     const displayName = await resolveAccountDisplayName(data.username, role, data.studentId);
@@ -317,7 +364,6 @@ export async function verifySubAccountCredentials(
 
   try {
     await createUserWithEmailAndPassword(verifierAuth, virtualEmail, authPassword);
-    await signOut(verifierAuth).catch(() => {});
     await updateDoc(doc(db, 'users', userDoc.id), {
       authMigrated: true,
       password: deleteField(),
@@ -325,7 +371,6 @@ export async function verifySubAccountCredentials(
   } catch (createErr: any) {
     if (createErr?.code === 'auth/email-already-in-use') {
       await signInWithEmailAndPassword(verifierAuth, virtualEmail, authPassword);
-      await signOut(verifierAuth).catch(() => {});
     } else {
       throw createErr;
     }

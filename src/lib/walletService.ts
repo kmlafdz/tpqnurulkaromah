@@ -1,4 +1,5 @@
-import { auth } from '@/lib/firebase';
+import { getActiveAccountIdToken } from '@/lib/authHelper';
+import { useAuthStore } from '@/store/authStore';
 
 export interface WalletDoc {
   studentId: string;
@@ -63,17 +64,18 @@ async function callWalletApi<T = any>(
     throw new Error('Server Wallet (VITE_FCM_RELAY_URL) belum dikonfigurasi.');
   }
   const relaySecret = (import.meta.env.VITE_FCM_RELAY_SECRET || '').trim();
-  const user = auth.currentUser;
-  if (!user) {
+  const activeUsername = useAuthStore.getState().userData?.username || '';
+  const idToken = await getActiveAccountIdToken(activeUsername);
+  if (!idToken) {
     throw new Error('Sesi login Firebase belum aktif. Silakan refresh atau login ulang.');
   }
-  const idToken = await user.getIdToken();
 
   const res = await fetch(`${relayBase}${endpoint}`, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
       Authorization: `Bearer ${idToken}`,
+      ...(activeUsername ? { 'X-Active-Account': activeUsername } : {}),
       ...(relaySecret ? { 'X-TPQ-Secret': relaySecret } : {}),
     },
     body: JSON.stringify(payload),
