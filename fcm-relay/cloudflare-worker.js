@@ -250,16 +250,60 @@ async function verifyFirebaseIdToken(authHeader, projectId) {
   }
 }
 
+async function queryFirestoreByField(projectId, accessToken, collectionId, fieldName, value) {
+  const url = `https://firestore.googleapis.com/v1/projects/${projectId}/databases/(default)/documents:runQuery`;
+  const res = await fetch(url, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      structuredQuery: {
+        from: [{ collectionId }],
+        where: {
+          fieldFilter: {
+            field: { fieldPath: fieldName },
+            op: 'EQUAL',
+            value: toFirestoreField(value),
+          },
+        },
+        limit: 1,
+      },
+    }),
+  });
+  if (!res.ok) return null;
+  const rows = await res.json();
+  const doc = Array.isArray(rows) ? rows.find((r) => r && r.document)?.document : null;
+  if (!doc) return null;
+  const out = { _docName: doc.name, _docId: String(doc.name || '').split('/').pop() || '' };
+  const fields = doc.fields || {};
+  for (const key of Object.keys(fields)) {
+    out[key] = fsVal(fields[key]);
+  }
+  return out;
+}
+
 async function resolveAuthenticatedUser(projectId, accessToken, authHeader) {
   const claims = await verifyFirebaseIdToken(authHeader, projectId);
   if (!claims || !claims.emailPrefix) return null;
 
-  let userDoc = await getFirestoreDoc(projectId, accessToken, `users/${claims.emailPrefix}`);
-  let userDocId = claims.emailPrefix;
-  if (!userDoc) {
-    const upper = claims.emailPrefix.toUpperCase();
+  const lower = claims.emailPrefix.toLowerCase();
+  const upper = claims.emailPrefix.toUpperCase();
+
+  let userDoc = await getFirestoreDoc(projectId, accessToken, `users/${lower}`);
+  let userDocId = lower;
+  if (!userDoc && upper !== lower) {
     userDoc = await getFirestoreDoc(projectId, accessToken, `users/${upper}`);
     userDocId = upper;
+  }
+  if (!userDoc) {
+    userDoc = await queryFirestoreByField(projectId, accessToken, 'users', 'username', upper);
+    if (userDoc) userDocId = userDoc._docId || upper;
+  }
+  if (!userDoc && upper !== lower) {
+    userDoc = await queryFirestoreByField(projectId, accessToken, 'users', 'username', lower);
+    if (userDoc) userDocId = userDoc._docId || lower;
   }
   if (!userDoc || userDoc.isActive === false) return null;
 
