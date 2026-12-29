@@ -278,10 +278,15 @@ export default function AbsensiWajahGuru() {
     );
 
     const unsubProfiles = onSnapshot(q, (snap) => {
+      const activeIds = new Set(classStudents.map((s) => s.id));
       const list: EnrolledStudentFace[] = [];
       snap.forEach(d => {
         const data = d.data();
-        if (data.descriptors && Array.isArray(data.descriptors)) {
+        if (
+          data.descriptors &&
+          Array.isArray(data.descriptors) &&
+          (activeIds.size === 0 || activeIds.has(data.studentId))
+        ) {
           list.push({
             studentId: data.studentId,
             studentName: data.studentName,
@@ -294,7 +299,7 @@ export default function AbsensiWajahGuru() {
     });
 
     return () => unsubProfiles();
-  }, [selectedClassId]);
+  }, [selectedClassId, classStudents]);
 
   // 5. Camera Management
   const startCamera = async () => {

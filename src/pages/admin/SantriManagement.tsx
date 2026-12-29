@@ -8,7 +8,7 @@ import IDCard from '@/components/IDCard';
 import ImageCropper from '@/components/ImageCropper';
 import FaceEnrollmentModal from '@/components/FaceEnrollmentModal';
 import { db } from '@/lib/firebase';
-import { collection, onSnapshot, doc, setDoc, deleteDoc, updateDoc, runTransaction, addDoc } from 'firebase/firestore';
+import { collection, onSnapshot, doc, getDoc, setDoc, deleteDoc, updateDoc, runTransaction, addDoc } from 'firebase/firestore';
 import { useAlertConfirm } from '@/components/AlertConfirm';
 import { useAuthStore } from '@/store/authStore';
 import { uploadFileToCloudinary } from '@/lib/cloudinaryUpload';
@@ -19,6 +19,7 @@ interface Student {
   name: string;
   className: string;
   parentName: string;
+  birthPlace?: string;
   birthDate?: string;
   isActive: boolean;
   photoUrl?: string;
@@ -34,7 +35,7 @@ export default function SantriManagement() {
   const [classFilter, setClassFilter] = useState('Semua Kelas');
   const [statusFilter, setStatusFilter] = useState('Semua Status');
   const [isAdding, setIsAdding] = useState(false);
-  const [newStudent, setNewStudent] = useState({ name: '', className: '', parentName: '', birthDate: '', gender: '' });
+  const [newStudent, setNewStudent] = useState({ name: '', className: '', parentName: '', birthPlace: '', birthDate: '', gender: '' });
   const [selectedForCard, setSelectedForCard] = useState<Student | null>(null);
   const [enrollingFaceStudent, setEnrollingFaceStudent] = useState<Student | null>(null);
   const [enrolledFaceIds, setEnrolledFaceIds] = useState<Set<string>>(new Set());
@@ -91,7 +92,7 @@ export default function SantriManagement() {
 
   // Edit modal state
   const [editingStudent, setEditingStudent] = useState<Student | null>(null);
-  const [editForm, setEditForm] = useState({ name: '', className: '', parentName: '', birthDate: '', gender: '' });
+  const [editForm, setEditForm] = useState({ name: '', className: '', parentName: '', birthPlace: '', birthDate: '', gender: '' });
   const [editLoading, setEditLoading] = useState(false);
 
   // Reset password modal state
@@ -196,6 +197,7 @@ export default function SantriManagement() {
         name: newStudent.name.toUpperCase(),
         className: newStudent.className.toUpperCase(),
         parentName: newStudent.parentName.toUpperCase(),
+        birthPlace: newStudent.birthPlace.trim().toUpperCase(),
         birthDate: newStudent.birthDate,
         isActive: true,
         gender: newStudent.gender,
@@ -232,7 +234,7 @@ export default function SantriManagement() {
         timestamp: new Date().toISOString()
       });
 
-      setNewStudent({ name: '', className: '', parentName: '', birthDate: '', gender: '' });
+      setNewStudent({ name: '', className: '', parentName: '', birthPlace: '', birthDate: '', gender: '' });
       setSelectedPhotoFile(null);
       setPhotoPreviewUrl(null);
       setIsAdding(false);
@@ -273,16 +275,31 @@ export default function SantriManagement() {
 
   const handleToggleActive = async (id: string, currentStatus: boolean) => {
     try {
-      await updateDoc(doc(db, 'students', id), { isActive: !currentStatus });
-      await updateDoc(doc(db, 'users', id), { isActive: !currentStatus });
-
+      const nextStatus = !currentStatus;
       const student = students.find(s => s.id === id);
+      await updateDoc(doc(db, 'students', id), { isActive: nextStatus });
+      await updateDoc(doc(db, 'users', id), { isActive: nextStatus }).catch(() => {});
+
+      // Also toggle the dedicated student login account (if provisioned)
+      if ((student as any)?.studentUsername) {
+        await updateDoc(doc(db, 'users', (student as any).studentUsername), {
+          isActive: nextStatus,
+        }).catch(() => {});
+      }
+
+      // Sync face profile status so deactivated students are never recognized by Face AI
+      const fpRef = doc(db, 'face_profiles', id);
+      const fpSnap = await getDoc(fpRef).catch(() => null);
+      if (fpSnap && fpSnap.exists()) {
+        await updateDoc(fpRef, { status: nextStatus ? 'ACTIVE' : 'INACTIVE' }).catch(() => {});
+      }
+
       const name = student ? student.name : id;
-      const statusStr = !currentStatus ? 'Mengaktifkan' : 'Menonaktifkan';
+      const statusStr = nextStatus ? 'Mengaktifkan' : 'Menonaktifkan';
 
       const actor = userData ? `${userData.username} (Admin)` : 'kemaldev (Admin)';
       await addDoc(collection(db, 'audit_logs'), {
-        action: !currentStatus ? 'ACTIVATE_STUDENT' : 'DEACTIVATE_STUDENT',
+        action: nextStatus ? 'ACTIVATE_STUDENT' : 'DEACTIVATE_STUDENT',
         user: actor,
         details: `${statusStr} santri ${name} (NIS: ${id})`,
         timestamp: new Date().toISOString()
@@ -298,6 +315,7 @@ export default function SantriManagement() {
       name: student.name,
       className: student.className,
       parentName: student.parentName,
+      birthPlace: student.birthPlace || '',
       birthDate: student.birthDate || '',
       gender: student.gender || ''
     });
@@ -323,6 +341,7 @@ export default function SantriManagement() {
         name: editForm.name.toUpperCase(),
         className: editForm.className.toUpperCase(),
         parentName: editForm.parentName.toUpperCase(),
+        birthPlace: editForm.birthPlace.trim().toUpperCase(),
         birthDate: editForm.birthDate,
         gender: editForm.gender
       };
@@ -440,6 +459,15 @@ export default function SantriManagement() {
                   value={editForm.parentName}
                   onChange={e => setEditForm({ ...editForm, parentName: e.target.value.toUpperCase() })}
                   placeholder="Nama wali santri"
+                  className="rounded-xl border-gray-200"
+                />
+              </div>
+              <div className="space-y-2">
+                <Label>Tempat Lahir</Label>
+                <Input
+                  value={editForm.birthPlace}
+                  onChange={e => setEditForm({ ...editForm, birthPlace: e.target.value.toUpperCase() })}
+                  placeholder="Contoh: BEKASI"
                   className="rounded-xl border-gray-200"
                 />
               </div>
@@ -648,6 +676,17 @@ export default function SantriManagement() {
                         placeholder="Contoh: BAPAK AHMAD"
                         value={newStudent.parentName}
                         onChange={(e) => setNewStudent({...newStudent, parentName: e.target.value.toUpperCase()})}
+                        required
+                        className="rounded-xl border-gray-200"
+                      />
+                    </div>
+                    <div className="space-y-2">
+                      <Label htmlFor="birthPlace">Tempat Lahir</Label>
+                      <Input
+                        id="birthPlace"
+                        placeholder="Contoh: BEKASI"
+                        value={newStudent.birthPlace}
+                        onChange={(e) => setNewStudent({...newStudent, birthPlace: e.target.value.toUpperCase()})}
                         required
                         className="rounded-xl border-gray-200"
                       />

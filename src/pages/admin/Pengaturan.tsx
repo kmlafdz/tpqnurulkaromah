@@ -13,6 +13,7 @@ import ImageCropperLandscape from '@/components/ImageCropperLandscape';
 import AccountSwitcher from '@/components/AccountSwitcher';
 import AppInfoCard from '@/components/AppInfoCard';
 import ChatModerationPanel from '@/components/ChatModerationPanel';
+import AdminProfileAndAccessPanel from '@/components/AdminProfileAndAccessPanel';
 import { useAuthStore } from '@/store/authStore';
 import { uploadFileToCloudinary } from '@/lib/cloudinaryUpload';
 import { signInWithVirtualAuth, syncCurrentAuthPassword, getHomePathForRole } from '@/lib/authHelper';
@@ -1487,6 +1488,9 @@ export default function Pengaturan() {
           </Card>
         </div>
       )}
+
+      {/* Profil & Avatar Admin + Pengaturan Akses Fitur Admin (Developer) */}
+      <AdminProfileAndAccessPanel adminsList={adminsList} />
 
       {/* Bot Moderasi Chat (Filter Kata Kasar & Unmute) */}
       <ChatModerationPanel />

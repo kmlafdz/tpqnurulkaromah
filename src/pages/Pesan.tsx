@@ -683,6 +683,7 @@ export default function PesanPage() {
         body: text || (imgToSend ? 'Mengirim gambar' : 'Pesan baru'),
         category: 'Pesan',
         senderName: myDisplayName,
+        senderAvatar: avatarMap[currentId] || '',
         excludeUsername: currentId,
       });
     } catch (err) {

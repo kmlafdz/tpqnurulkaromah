@@ -42,3 +42,8 @@ fcm-relay/.wrangler
 
 # Firebase Service Account private keys (NEVER commit)
 *-firebase-adminsdk-*.json
+
+# wrangler files
+.wrangler
+.dev.vars*
+!.dev.vars.example

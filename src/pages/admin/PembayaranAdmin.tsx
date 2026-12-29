@@ -1513,7 +1513,12 @@ export default function PembayaranAdmin() {
               </div>
             </div>
 
-            <div className="overflow-x-auto">
+            <div
+              className="overflow-x-auto touch-pan-x"
+              onTouchStart={(e) => e.stopPropagation()}
+              onTouchMove={(e) => e.stopPropagation()}
+              onTouchEnd={(e) => e.stopPropagation()}
+            >
               {loading ? (
                 <div className="p-12 text-center text-slate-500 font-medium">Memuat data pembayaran...</div>
               ) : filteredPayments.length > 0 ? (
@@ -1735,7 +1740,12 @@ export default function PembayaranAdmin() {
             </div>
 
             {/* List */}
-            <div className="overflow-x-auto">
+            <div
+              className="overflow-x-auto touch-pan-x"
+              onTouchStart={(e) => e.stopPropagation()}
+              onTouchMove={(e) => e.stopPropagation()}
+              onTouchEnd={(e) => e.stopPropagation()}
+            >
               {filteredArrears.length > 0 ? (
                 <table className="w-full text-sm text-left">
                   <thead className="text-xs text-muted-foreground uppercase bg-muted/20 border-b border-gray-100">
@@ -1937,7 +1947,12 @@ export default function PembayaranAdmin() {
               </div>
             </div>
 
-            <div className="overflow-x-auto">
+            <div
+              className="overflow-x-auto touch-pan-x"
+              onTouchStart={(e) => e.stopPropagation()}
+              onTouchMove={(e) => e.stopPropagation()}
+              onTouchEnd={(e) => e.stopPropagation()}
+            >
               {filteredCashTx.length > 0 ? (
                 <table className="w-full text-sm text-left">
                   <thead className="text-xs text-muted-foreground uppercase bg-muted/20 border-b border-gray-100">

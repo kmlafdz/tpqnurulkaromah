@@ -120,6 +120,7 @@ export default function StudentProfil() {
             { label: 'NIS', value: studentNis },
             { label: 'Kelas', value: studentData?.className },
             { label: 'Jenis Kelamin', value: studentData?.gender === 'L' ? 'Laki-laki' : studentData?.gender === 'P' ? 'Perempuan' : '-' },
+            { label: 'Tempat Lahir', value: studentData?.birthPlace || '-' },
             { label: 'Tanggal Lahir', value: studentData?.birthDate || '-' },
           ].map((row) => (
             <div key={row.label} className="flex justify-between py-2 border-b border-slate-50 last:border-0 text-xs">

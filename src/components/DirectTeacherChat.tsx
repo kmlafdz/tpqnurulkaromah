@@ -374,6 +374,8 @@ export default function DirectTeacherChat({ myDisplayName }: DirectTeacherChatPr
         title: `Chat Pribadi dari ${myDisplayName || currentId}`,
         body: trimmed || '📷 Mengirim gambar',
         category: 'Pesan',
+        senderName: myDisplayName || currentId,
+        senderAvatar: avatarMap[currentId] || '',
       });
     } catch (err) {
       console.error('[DirectTeacherChat] send error:', err);

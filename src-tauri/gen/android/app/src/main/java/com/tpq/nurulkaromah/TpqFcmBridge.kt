@@ -9,6 +9,14 @@ import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffXfermode
+import android.graphics.Rect
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
@@ -24,6 +32,7 @@ import androidx.core.app.Person
 import androidx.core.app.RemoteInput
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
+import androidx.core.graphics.drawable.IconCompat
 import java.lang.ref.WeakReference
 import org.json.JSONArray
 import org.json.JSONObject
@@ -218,10 +227,15 @@ object TpqFcmBridge {
     @JvmStatic
     fun showChatNotificationFromRust(sender: String, body: String) {
         val ctx = appContext ?: return
-        showChatNotification(ctx, sender, body)
+        showChatNotification(ctx, sender, body, "")
     }
 
-    fun showChatNotification(context: Context, senderName: String, messageText: String) {
+    fun showChatNotification(
+        context: Context,
+        senderName: String,
+        messageText: String,
+        senderAvatar: String = ""
+    ) {
         appContext = context.applicationContext
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val raw = prefs.getString(KEY_CHAT_HISTORY, "[]") ?: "[]"
@@ -230,6 +244,7 @@ object TpqFcmBridge {
         val entry = JSONObject().apply {
             put("sender", senderName.ifBlank { "Grup TPQ" })
             put("text", messageText)
+            put("avatar", senderAvatar)
             put("time", System.currentTimeMillis())
         }
         arr.put(entry)
@@ -434,6 +449,69 @@ object TpqFcmBridge {
         prefs.edit().putString(KEY_PENDING_REPLIES, "[]").apply()
     }
 
+    private fun cropCircleBitmap(src: Bitmap, sizePx: Int = 128): Bitmap {
+        val scaled = Bitmap.createScaledBitmap(src, sizePx, sizePx, true)
+        val output = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(output)
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+        val rect = Rect(0, 0, sizePx, sizePx)
+        canvas.drawARGB(0, 0, 0, 0)
+        canvas.drawCircle(sizePx / 2f, sizePx / 2f, sizePx / 2f, paint)
+        paint.xfermode = PorterDuffXfermode(PorterDuff.Mode.SRC_IN)
+        canvas.drawBitmap(scaled, rect, rect, paint)
+        return output
+    }
+
+    private fun createInitialsBitmap(name: String, sizePx: Int = 128): Bitmap {
+        val output = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(output)
+        val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#6D28D9")
+        }
+        canvas.drawCircle(sizePx / 2f, sizePx / 2f, sizePx / 2f, bgPaint)
+
+        val cleaned = name.replace(Regex("^(ustadzah|ustadz|ust\\.?|wali\\s+dari|wali)\\s+", RegexOption.IGNORE_CASE), "").trim()
+        val parts = cleaned.split(Regex("\\s+")).filter { it.isNotBlank() }
+        val initials = when {
+            parts.isEmpty() -> "T"
+            parts.size == 1 -> parts[0].take(2).uppercase()
+            else -> "${parts[0][0]}${parts[1][0]}".uppercase()
+        }
+
+        val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.WHITE
+            textSize = sizePx * 0.42f
+            isFakeBoldText = true
+            textAlign = Paint.Align.CENTER
+        }
+        val y = (sizePx / 2f) - ((textPaint.descent() + textPaint.ascent()) / 2f)
+        canvas.drawText(initials, sizePx / 2f, y, textPaint)
+        return output
+    }
+
+    private fun fetchAvatarBitmap(urlStr: String, fallbackName: String): Bitmap {
+        if (urlStr.startsWith("http://") || urlStr.startsWith("https://")) {
+            try {
+                val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
+                    connectTimeout = 2500
+                    readTimeout = 2500
+                    doInput = true
+                }
+                conn.connect()
+                if (conn.responseCode in 200..299) {
+                    conn.inputStream.use { stream ->
+                        val rawBmp = BitmapFactory.decodeStream(stream)
+                        if (rawBmp != null) {
+                            return cropCircleBitmap(rawBmp, 128)
+                        }
+                    }
+                }
+            } catch (_: Throwable) {
+            }
+        }
+        return createInitialsBitmap(fallbackName, 128)
+    }
+
     private fun renderGroupedChatNotification(context: Context, messages: JSONArray) {
         val manager = ensureChannel(context)
 
@@ -442,12 +520,27 @@ object TpqFcmBridge {
             .setConversationTitle("Grup Komunikasi TPQ Nurul Karomah")
             .setGroupConversation(true)
 
+        var latestSenderBitmap: Bitmap? = null
+        val bitmapCache = mutableMapOf<String, Bitmap>()
+
         for (i in 0 until messages.length()) {
             val obj = messages.optJSONObject(i) ?: continue
             val sender = obj.optString("sender", "Grup TPQ")
+            val avatarUrl = obj.optString("avatar", "")
             val text = obj.optString("text", "")
             val time = obj.optLong("time", System.currentTimeMillis())
-            val person = if (sender == "Anda") me else Person.Builder().setName(sender).build()
+
+            val person = if (sender == "Anda") {
+                me
+            } else {
+                val cacheKey = if (avatarUrl.isNotBlank()) avatarUrl else "init:$sender"
+                val bmp = bitmapCache.getOrPut(cacheKey) { fetchAvatarBitmap(avatarUrl, sender) }
+                latestSenderBitmap = bmp
+                Person.Builder()
+                    .setName(sender)
+                    .setIcon(IconCompat.createWithBitmap(bmp))
+                    .build()
+            }
             style.addMessage(text, time, person)
         }
 
@@ -488,7 +581,7 @@ object TpqFcmBridge {
             .setAllowGeneratedReplies(true)
             .build()
 
-        val notification = NotificationCompat.Builder(context, TpqFirebaseMessagingService.CHANNEL_ID)
+        val notifBuilder = NotificationCompat.Builder(context, TpqFirebaseMessagingService.CHANNEL_ID)
             .setSmallIcon(R.mipmap.ic_launcher)
             .setStyle(style)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
@@ -497,9 +590,12 @@ object TpqFcmBridge {
             .setOnlyAlertOnce(false)
             .setContentIntent(openPendingIntent)
             .addAction(replyAction)
-            .build()
 
-        manager.notify(CHAT_NOTIFICATION_ID, notification)
+        if (latestSenderBitmap != null) {
+            notifBuilder.setLargeIcon(latestSenderBitmap)
+        }
+
+        manager.notify(CHAT_NOTIFICATION_ID, notifBuilder.build())
     }
 
     @JvmStatic

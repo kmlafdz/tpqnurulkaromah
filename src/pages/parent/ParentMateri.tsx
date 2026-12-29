@@ -9,6 +9,7 @@ import type { MaterialItem } from '@/pages/guru/Materi';
 import { exportMaterialToDocx, isMaterialForClass } from '@/lib/materiExporter';
 import { downloadBlobOrDataUrl, downloadFromUrl } from '@/lib/downloadFile';
 import MaterialDocumentModal from '@/components/MaterialDocumentModal';
+import { isTimestampNew, markSectionSeen } from '@/lib/newItemTracker';
 import {
   ArrowLeft,
   BookOpen,
@@ -37,6 +38,9 @@ export default function ParentMateri() {
   const [searchQuery, setSearchQuery] = useState('');
   const [readingItem, setReadingItem] = useState<MaterialItem | null>(null);
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
+  const [newCutoff] = useState<string>(() =>
+    userData?.username ? markSectionSeen(userData.username, 'materi') : ''
+  );
 
   useEffect(() => {
     if (!userData?.username) return;
@@ -195,21 +199,33 @@ export default function ParentMateri() {
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
             {filtered.map((item) => {
               const editorDoc = isEditorDoc(item);
+              const isNew = isTimestampNew(item.createdAt, newCutoff);
               return (
                 <div
                   key={item.id}
                   onClick={() => {
                     if (editorDoc) setReadingItem(item);
                   }}
-                  className={`bg-white rounded-3xl p-4 border border-gray-100 shadow-sm flex flex-col justify-between gap-3 ${
+                  className={`bg-white rounded-3xl p-4 border shadow-sm flex flex-col justify-between gap-3 ${
+                    isNew
+                      ? 'border-rose-300 ring-2 ring-rose-500/15 bg-rose-50/10'
+                      : 'border-gray-100'
+                  } ${
                     editorDoc ? 'cursor-pointer hover:border-[#5A29D6]/40 transition-colors' : ''
                   }`}
                 >
                   <div className="space-y-2">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-[10px] font-bold uppercase px-2.5 py-0.5 rounded-full bg-violet-50 text-[#5A29D6]">
-                        {item.categoryName}
-                      </span>
+                      <div className="flex items-center gap-1.5">
+                        {isNew && (
+                          <span className="text-[10px] font-black uppercase px-2 py-0.5 rounded-full bg-rose-500 text-white">
+                            BARU
+                          </span>
+                        )}
+                        <span className="text-[10px] font-bold uppercase px-2.5 py-0.5 rounded-full bg-violet-50 text-[#5A29D6]">
+                          {item.categoryName}
+                        </span>
+                      </div>
                       <span className="text-[10px] text-gray-400">
                         {new Date(item.createdAt).toLocaleDateString('id-ID', {
                           day: 'numeric',

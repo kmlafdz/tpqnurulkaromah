@@ -703,14 +703,21 @@ export default function GuruDashboard() {
     };
   }, [classStudents, classAttendanceHistory]);
 
+  const activeStudentIdSet = useMemo(() => new Set(classStudents.map((s) => s.id)), [classStudents]);
+  const activeAttendanceRecords = useMemo(
+    () => attendanceRecords.filter((r) => activeStudentIdSet.has(r.studentId)),
+    [attendanceRecords, activeStudentIdSet]
+  );
+
   if (loading) {
     return <div className="p-8 text-center text-muted-foreground font-semibold">Memuat dashboard...</div>;
   }
 
-  const belumAbsen = totalStudents - attendanceRecords.length;
-  const izinSakit = attendanceRecords.filter(r => r.status === 'I' || r.status === 'S').length;
+  const activePresentToday = activeAttendanceRecords.filter((r) => r.status === 'H').length;
+  const belumAbsen = Math.max(0, totalStudents - activeAttendanceRecords.length);
+  const izinSakit = activeAttendanceRecords.filter(r => r.status === 'I' || r.status === 'S').length;
 
-  const hadirPercent = totalStudents > 0 ? Math.round((presentToday / totalStudents) * 100) : 0;
+  const hadirPercent = totalStudents > 0 ? Math.round((activePresentToday / totalStudents) * 100) : 0;
   const belumAbsenPercent = totalStudents > 0 ? Math.round((belumAbsen / totalStudents) * 100) : 0;
   const izinSakitPercent = totalStudents > 0 ? Math.round((izinSakit / totalStudents) * 100) : 0;
 

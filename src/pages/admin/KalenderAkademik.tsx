@@ -4,7 +4,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { db } from '@/lib/firebase';
-import { collection, onSnapshot, doc, setDoc, deleteDoc } from 'firebase/firestore';
+import { collection, onSnapshot, doc, writeBatch } from 'firebase/firestore';
 import { 
   CalendarDays, 
   ChevronLeft, 
@@ -28,6 +28,28 @@ interface CalendarRecord {
   date: string;
   isHoliday: boolean;
   eventName: string;
+  rangeStart?: string;
+  rangeEnd?: string;
+  updatedAt?: string;
+}
+
+function enumerateDateRange(startStr: string, endStr: string): string[] {
+  const start = new Date(`${startStr}T00:00:00`);
+  const end = new Date(`${endStr || startStr}T00:00:00`);
+  if (Number.isNaN(start.getTime())) return [];
+  const actualEnd = Number.isNaN(end.getTime()) || end < start ? start : end;
+  const dates: string[] = [];
+  const cur = new Date(start);
+  let guard = 0;
+  while (cur <= actualEnd && guard < 62) {
+    const y = cur.getFullYear();
+    const m = String(cur.getMonth() + 1).padStart(2, '0');
+    const d = String(cur.getDate()).padStart(2, '0');
+    dates.push(`${y}-${m}-${d}`);
+    cur.setDate(cur.getDate() + 1);
+    guard++;
+  }
+  return dates;
 }
 
 export default function KalenderAkademik() {
@@ -35,6 +57,7 @@ export default function KalenderAkademik() {
   const [currentYear, setCurrentYear] = useState(new Date().getFullYear());
   const [currentMonth, setCurrentMonth] = useState(new Date().getMonth()); // 0-indexed
   const [selectedDateStr, setSelectedDateStr] = useState('');
+  const [endDateStr, setEndDateStr] = useState('');
   const [isHoliday, setIsHoliday] = useState(false);
   const [eventName, setEventName] = useState('');
   
@@ -102,37 +125,56 @@ export default function KalenderAkademik() {
     setSelectedDateStr('');
   };
 
-  // Open modal/panel to edit selected day config
+  // Open modal/panel to edit selected day (or existing range) config
   const handleSelectDay = (day: number) => {
     const dateStr = `${currentYear}-${String(currentMonth + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
-    setSelectedDateStr(dateStr);
-
     const record = firestoreRecords[dateStr];
     const isNationalHoliday = !!nationalHolidays[dateStr];
-    
+
+    setSelectedDateStr(record?.rangeStart || dateStr);
+    setEndDateStr(record?.rangeEnd || dateStr);
     setIsHoliday(record ? record.isHoliday : isNationalHoliday);
     setEventName(record ? record.eventName : (nationalHolidays[dateStr] || ''));
   };
 
-  // Save config for selected day
+  // Save config for selected day or date range
   const handleSaveDayConfig = async () => {
     if (!selectedDateStr) return;
+    const effectiveEnd = endDateStr && endDateStr >= selectedDateStr ? endDateStr : selectedDateStr;
+    const dates = enumerateDateRange(selectedDateStr, effectiveEnd);
+    if (dates.length === 0) return;
+
     setSaving(true);
     try {
-      const docRef = doc(db, 'academic_calendar', selectedDateStr);
-      
-      // If holiday checkbox is false and event name is empty, delete to keep firestore clean
-      if (!isHoliday && !eventName.trim()) {
-        await deleteDoc(docRef);
-      } else {
-        await setDoc(docRef, {
-          date: selectedDateStr,
-          isHoliday,
-          eventName: eventName.trim()
-        });
-      }
+      const batch = writeBatch(db);
+      const isClearing = !isHoliday && !eventName.trim();
+      const nowIso = new Date().toISOString();
+
+      dates.forEach((dStr) => {
+        const docRef = doc(db, 'academic_calendar', dStr);
+        if (isClearing) {
+          batch.delete(docRef);
+        } else {
+          batch.set(docRef, {
+            date: dStr,
+            isHoliday,
+            eventName: eventName.trim(),
+            ...(dates.length > 1 ? { rangeStart: selectedDateStr, rangeEnd: effectiveEnd } : {}),
+            updatedAt: nowIso,
+          });
+        }
+      });
+
+      await batch.commit();
       setSelectedDateStr('');
-      await showAlert('Sukses', 'Konfigurasi kalender berhasil disimpan.', 'success');
+      setEndDateStr('');
+      await showAlert(
+        'Sukses',
+        isClearing
+          ? `Event pada ${dates.length > 1 ? `${dates.length} hari` : selectedDateStr} berhasil dihapus.`
+          : `Konfigurasi kalender (${dates.length} hari) berhasil disimpan.`,
+        'success'
+      );
     } catch (err) {
       console.error('Error saving day config:', err);
       await showAlert('Kesalahan', 'Gagal menyimpan konfigurasi hari.', 'error');
@@ -251,34 +293,39 @@ export default function KalenderAkademik() {
                   const label = fsRecord ? fsRecord.eventName : (nationalHolidays[dateStr] || '');
                   
                   const isSunday = dayOfWeek === 0;
-                  const isSelected = selectedDateStr === dateStr;
+                  const effectiveEnd = endDateStr && endDateStr >= selectedDateStr ? endDateStr : selectedDateStr;
+                  const isInSelectedRange = Boolean(
+                    selectedDateStr && dateStr >= selectedDateStr && dateStr <= effectiveEnd
+                  );
 
                   return (
                     <button
                       key={`day-${day}`}
                       onClick={() => handleSelectDay(day)}
-                      className={`aspect-square p-2 rounded-xl flex flex-col justify-between items-start transition-all border text-left relative cursor-pointer group ${
-                        isSelected 
-                          ? 'border-[#5A29D6] bg-purple-50/40 ring-2 ring-[#5A29D6]/20' 
-                          : isDayHoliday 
-                          ? 'bg-red-50/40 border-red-100 hover:bg-red-50/60'
+                      className={`aspect-square p-2 rounded-xl flex flex-col justify-between items-start transition-all border-2 text-left relative cursor-pointer group ${
+                        isInSelectedRange
+                          ? 'border-[#5A29D6] bg-purple-100/70 ring-2 ring-[#5A29D6]/25'
+                          : isDayHoliday
+                          ? 'bg-rose-50 border-rose-300 hover:bg-rose-100/70'
+                          : label
+                          ? 'bg-emerald-50 border-emerald-300 hover:bg-emerald-100/70'
                           : isSunday
                           ? 'bg-slate-50 border-gray-100 hover:bg-gray-100/50'
                           : 'bg-white border-gray-100 hover:border-purple-200 hover:bg-purple-50/10'
                       }`}
                     >
-                      <span className={`text-xs font-bold leading-none ${
-                        isDayHoliday || isSunday ? 'text-red-500' : 'text-slate-700'
+                      <span className={`text-xs font-black leading-none ${
+                        isDayHoliday || isSunday ? 'text-rose-600' : label ? 'text-emerald-800' : 'text-slate-700'
                       }`}>
                         {day}
                       </span>
                       
                       {/* Label or indicator */}
                       {label && (
-                        <span className={`text-[7px] font-bold block max-w-full truncate px-1 rounded uppercase tracking-wide leading-none mt-1 ${
-                          isDayHoliday 
-                            ? 'bg-red-100 text-red-700' 
-                            : 'bg-purple-100 text-[#5A29D6]'
+                        <span className={`text-[8px] font-extrabold block max-w-full truncate px-1.5 py-0.5 rounded uppercase tracking-wide leading-none mt-1 ${
+                          isDayHoliday
+                            ? 'bg-rose-600 text-white'
+                            : 'bg-emerald-600 text-white'
                         }`}>
                           {label}
                         </span>
@@ -351,6 +398,39 @@ export default function KalenderAkademik() {
               </div>
 
               <div className="space-y-4 pt-4">
+                <div className="grid grid-cols-2 gap-2.5">
+                  <div className="space-y-1">
+                    <Label htmlFor="startDate" className="text-[11px] font-bold text-slate-700">Tanggal Mulai</Label>
+                    <Input
+                      id="startDate"
+                      type="date"
+                      value={selectedDateStr}
+                      onChange={(e) => {
+                        const v = e.target.value;
+                        setSelectedDateStr(v);
+                        if (!endDateStr || endDateStr < v) setEndDateStr(v);
+                      }}
+                      className="rounded-xl border-gray-200 text-xs"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <Label htmlFor="endDate" className="text-[11px] font-bold text-slate-700">Sampai Tanggal</Label>
+                    <Input
+                      id="endDate"
+                      type="date"
+                      min={selectedDateStr}
+                      value={endDateStr || selectedDateStr}
+                      onChange={(e) => setEndDateStr(e.target.value)}
+                      className="rounded-xl border-gray-200 text-xs"
+                    />
+                  </div>
+                </div>
+                {endDateStr && endDateStr > selectedDateStr && (
+                  <p className="text-[11px] font-bold text-[#5A29D6] bg-purple-50 border border-purple-200 rounded-xl px-3 py-1.5">
+                    Rentang aktif: {enumerateDateRange(selectedDateStr, endDateStr).length} hari ({selectedDateStr} s/d {endDateStr})
+                  </p>
+                )}
+
                 <div className="flex items-center space-x-2">
                   <input 
                     type="checkbox"
@@ -370,9 +450,12 @@ export default function KalenderAkademik() {
                     id="eventName"
                     value={eventName}
                     onChange={(e) => setEventName(e.target.value)}
-                    placeholder="Contoh: Libur Hari Raya"
+                    placeholder="Contoh: Libur Hari Raya / Pesantren Kilat"
                     className="rounded-xl border-gray-200"
                   />
+                  <p className="text-[10px] text-slate-400">
+                    Kosongkan nama &amp; matikan centang libur lalu klik Simpan untuk menghapus event pada rentang tanggal ini.
+                  </p>
                 </div>
 
                 <Button 
@@ -381,7 +464,7 @@ export default function KalenderAkademik() {
                   className="w-full bg-[#5A29D6] hover:bg-[#4C1D95] text-white rounded-xl py-2.5 font-bold cursor-pointer transition-all active:scale-[0.98] shadow-sm disabled:opacity-50"
                 >
                   <Save className="w-4 h-4 mr-2" />
-                  {saving ? 'Menyimpan...' : 'Simpan Perubahan'}
+                  {saving ? 'Menyimpan...' : 'Simpan Event / Rentang'}
                 </Button>
               </div>
             </Card>

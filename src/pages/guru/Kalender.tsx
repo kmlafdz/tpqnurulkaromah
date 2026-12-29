@@ -947,26 +947,28 @@ export default function KalenderGuru() {
                             .filter(Boolean)
                             .join(' • ')}
                           className={`
-                            aspect-square p-1 sm:p-2 rounded-xl sm:rounded-2xl flex flex-col items-center justify-center border transition-all duration-200 group relative
+                            aspect-square p-1 sm:p-2 rounded-xl sm:rounded-2xl flex flex-col items-center justify-center border-2 transition-all duration-200 group relative
                             ${!cell.isCurrentMonth 
                               ? 'bg-transparent border-transparent opacity-0 pointer-events-none' 
                               : hasExam
-                                ? 'bg-amber-50/90 hover:bg-amber-100/80 border-amber-200 cursor-pointer shadow-sm active:scale-[0.98]'
-                                : isHolidayCell
-                                  ? 'bg-rose-50/70 hover:bg-rose-100/60 border-rose-100 cursor-pointer shadow-sm active:scale-[0.98]'
-                                  : hasAcadEvent
-                                    ? 'bg-indigo-50/60 hover:bg-indigo-100/50 border-indigo-100 cursor-pointer shadow-sm active:scale-[0.98]'
-                                    : 'bg-white hover:bg-slate-50 border-slate-100 hover:border-slate-200 cursor-pointer shadow-sm active:scale-[0.98]'
+                                ? 'bg-amber-100 hover:bg-amber-200/80 border-amber-400 cursor-pointer shadow-sm active:scale-[0.98]'
+                                : isHolidayCell && hasAcadEvent
+                                  ? 'bg-rose-100 hover:bg-rose-200/70 border-rose-400 cursor-pointer shadow-sm active:scale-[0.98]'
+                                  : isHolidayCell
+                                    ? 'bg-rose-50/70 hover:bg-rose-100/60 border-rose-200 cursor-pointer shadow-sm active:scale-[0.98]'
+                                    : hasAcadEvent
+                                      ? 'bg-emerald-100 hover:bg-emerald-200/70 border-emerald-400 cursor-pointer shadow-sm active:scale-[0.98]'
+                                      : 'bg-white hover:bg-slate-50 border-slate-100 hover:border-slate-200 cursor-pointer shadow-sm active:scale-[0.98]'
                             }
-                            ${isSelected ? 'ring-2 ring-[#7C3AED] border-transparent bg-purple-50/70 hover:bg-purple-50/70 shadow-md' : ''}
-                            ${isToday ? 'border-purple-300 shadow-sm' : ''}
+                            ${isSelected ? 'ring-2 ring-[#7C3AED] border-[#7C3AED] bg-purple-50/80 hover:bg-purple-50/80 shadow-md' : ''}
+                            ${isToday ? 'border-purple-400 shadow-sm' : ''}
                           `}
                         >
                           {/* Top-right indicator for Active Exam or Academic Event */}
                           {cell.isCurrentMonth && (hasExam || hasAcadEvent) && (
                             <span
-                              className={`absolute top-1 right-1 w-1.5 h-1.5 sm:w-2 sm:h-2 rounded-full ${
-                                hasExam ? 'bg-amber-500' : isHolidayCell ? 'bg-rose-500' : 'bg-indigo-500'
+                              className={`absolute top-1 right-1 w-2 h-2 rounded-full ring-2 ring-white ${
+                                hasExam ? 'bg-amber-600' : isHolidayCell ? 'bg-rose-600' : 'bg-emerald-600'
                               }`}
                             />
                           )}

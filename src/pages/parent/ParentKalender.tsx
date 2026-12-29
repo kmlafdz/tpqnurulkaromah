@@ -171,28 +171,31 @@ export default function ParentKalender() {
               const natHol = nationalHolidays[dateStr];
               const isSunday = new Date(currentYear, currentMonth, day).getDay() === 0;
               const isHoliday = fsRec ? fsRec.isHoliday : Boolean(natHol) || isSunday;
-              const hasEvent = Boolean(fsRec?.eventName || natHol);
+              const eventLabel = fsRec?.eventName || natHol || '';
+              const hasEvent = Boolean(eventLabel);
               const isToday = dateStr === todayStr;
 
               return (
                 <div
                   key={day}
-                  title={fsRec?.eventName || natHol || ''}
-                  className={`aspect-square rounded-xl flex flex-col items-center justify-center text-xs font-bold relative border ${
+                  title={eventLabel}
+                  className={`aspect-square rounded-xl flex flex-col items-center justify-center text-xs font-extrabold relative border-2 transition-all ${
                     isToday
-                      ? 'border-[#5A29D6] ring-2 ring-[#5A29D6]/20 bg-purple-50 text-[#2E0B85]'
-                      : isHoliday
-                        ? 'border-rose-100 bg-rose-50 text-rose-600'
+                      ? 'border-[#5A29D6] ring-2 ring-[#5A29D6]/30 bg-purple-100 text-[#2E0B85] shadow-xs'
+                      : hasEvent && isHoliday
+                        ? 'border-rose-400 bg-rose-100 text-rose-800 shadow-2xs'
                         : hasEvent
-                          ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
-                          : 'border-transparent text-gray-700 hover:bg-gray-50'
+                          ? 'border-emerald-400 bg-emerald-100 text-emerald-900 shadow-2xs'
+                          : isHoliday
+                            ? 'border-rose-100 bg-rose-50/70 text-rose-500'
+                            : 'border-transparent text-gray-700 hover:bg-gray-50'
                   }`}
                 >
                   <span>{day}</span>
                   {hasEvent && (
                     <span
-                      className={`w-1.5 h-1.5 rounded-full mt-0.5 ${
-                        isHoliday ? 'bg-rose-500' : 'bg-emerald-500'
+                      className={`w-2 h-2 rounded-full mt-0.5 ${
+                        isHoliday ? 'bg-rose-600' : 'bg-emerald-600'
                       }`}
                     />
                   )}

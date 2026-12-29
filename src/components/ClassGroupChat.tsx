@@ -434,6 +434,8 @@ export default function ClassGroupChat({
             title: `Grup ${className} • ${myName || currentId}`,
             body: trimmed || '📷 Mengirim gambar',
             category: 'Pesan',
+            senderName: myName || currentId,
+            senderAvatar: avatarMap[currentId] || '',
           });
         }
       } catch {

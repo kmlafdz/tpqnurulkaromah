@@ -10,6 +10,7 @@ import {
 import type { MaterialItem } from '@/pages/guru/Materi';
 import { downloadBlobOrDataUrl, downloadFromUrl } from '@/lib/downloadFile';
 import MaterialDocumentModal from '@/components/MaterialDocumentModal';
+import { isTimestampNew, markSectionSeen } from '@/lib/newItemTracker';
 import {
   ArrowLeft,
   BookOpen,
@@ -34,6 +35,9 @@ export default function StudentMateri() {
   const [search, setSearch] = useState('');
   const [readingItem, setReadingItem] = useState<MaterialItem | null>(null);
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
+  const [newCutoff] = useState<string>(() =>
+    userData?.username ? markSectionSeen(userData.username, 'materi') : ''
+  );
   const [readIds, setReadIds] = useState<string[]>(() => {
     try {
       return JSON.parse(localStorage.getItem(storageKey) || '[]');
@@ -165,16 +169,26 @@ export default function StudentMateri() {
           <div className="space-y-3">
             {filtered.map((item) => {
               const isRead = readIds.includes(item.id);
+              const isNew = isTimestampNew(item.createdAt, newCutoff);
               return (
                 <div
                   key={item.id}
                   className={`bg-white rounded-3xl p-4 border shadow-xs transition-all space-y-3 ${
-                    isRead ? 'border-emerald-200 bg-emerald-50/20' : 'border-slate-100'
+                    isNew
+                      ? 'border-rose-300 ring-2 ring-rose-500/15 bg-rose-50/15'
+                      : isRead
+                        ? 'border-emerald-200 bg-emerald-50/20'
+                        : 'border-slate-100'
                   }`}
                 >
                   <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-1.5 flex-wrap mb-1">
+                        {isNew && (
+                          <span className="text-[10px] font-black px-2 py-0.5 rounded-full bg-rose-500 text-white shadow-2xs">
+                            BARU
+                          </span>
+                        )}
                         {item.categoryName && (
                           <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-purple-100 text-[#5A29D6]">
                             {item.categoryName}

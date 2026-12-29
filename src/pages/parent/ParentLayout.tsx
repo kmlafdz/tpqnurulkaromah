@@ -29,6 +29,8 @@ import { useAlertConfirm } from '@/components/AlertConfirm';
 import { autoCloseExpiredSessions } from '@/lib/sessionHelper';
 import { useRequireFirebaseAuth, getHomePathForRole } from '@/lib/authHelper';
 import AccountSwitcher, { AccountSwitcherModal } from '@/components/AccountSwitcher';
+import BirthPlacePromptModal from '@/components/BirthPlacePromptModal';
+import { getSectionLastSeen, markSectionSeen, useSectionSeenVersion } from '@/lib/newItemTracker';
 
 export default function ParentLayout() {
   const { userData, logout, isHydrated } = useAuthStore();
@@ -38,7 +40,9 @@ export default function ParentLayout() {
 
   const [isProfileComplete, setIsProfileComplete] = React.useState<boolean>(true);
   const [unreadChatCount, setUnreadChatCount] = React.useState<number>(0);
+  const [hasNewKalender, setHasNewKalender] = React.useState<boolean>(false);
   const [showAccountModal, setShowAccountModal] = React.useState<boolean>(false);
+  const seenVersion = useSectionSeenVersion();
 
   const profileLongPressTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
   const profileLongPressFiredRef = React.useRef<boolean>(false);
@@ -97,8 +101,20 @@ export default function ParentLayout() {
   React.useEffect(() => {
     if (!userData?.username) return;
     const uname = userData.username;
+    const key = `tpq_group_last_read_${uname}`;
+
+    if (location.pathname === '/orang-tua/pesan') {
+      localStorage.setItem(key, new Date().toISOString());
+      setUnreadChatCount(0);
+    }
+
     const unsub = onSnapshot(collection(db, 'group_messages'), (snap) => {
-      const lastRead = localStorage.getItem(`tpq_group_last_read_${uname}`) || '';
+      if (location.pathname === '/orang-tua/pesan') {
+        localStorage.setItem(key, new Date().toISOString());
+        setUnreadChatCount(0);
+        return;
+      }
+      const lastRead = localStorage.getItem(key) || '';
       let count = 0;
       snap.forEach((d) => {
         const data = d.data();
@@ -110,6 +126,30 @@ export default function ParentLayout() {
     });
     return () => unsub();
   }, [userData?.username, location.pathname]);
+
+  // Red dot indicator for new calendar events (clears immediately when Kalender tab is opened)
+  React.useEffect(() => {
+    if (!userData?.username) return;
+    const uname = userData.username;
+    if (location.pathname === '/orang-tua/kalender') {
+      markSectionSeen(uname, 'kalender');
+      setHasNewKalender(false);
+    }
+    const unsub = onSnapshot(collection(db, 'academic_calendar'), (snap) => {
+      if (location.pathname === '/orang-tua/kalender') {
+        setHasNewKalender(false);
+        return;
+      }
+      const cutoff = getSectionLastSeen(uname, 'kalender');
+      let foundNew = false;
+      snap.forEach((d) => {
+        const ts = String(d.data()?.updatedAt || '');
+        if (ts && ts > cutoff) foundNew = true;
+      });
+      setHasNewKalender(foundNew);
+    });
+    return () => unsub();
+  }, [userData?.username, location.pathname, seenVersion]);
 
   const bottomBarPaths = [
     '/orang-tua',
@@ -521,6 +561,8 @@ export default function ParentLayout() {
                           <span className="absolute -top-1 -right-1.5 min-w-[16px] h-[16px] px-1 rounded-full bg-rose-500 text-white text-[9px] font-black flex items-center justify-center shadow">
                             {item.badge > 99 ? '99+' : item.badge}
                           </span>
+                        ) : item.path === '/orang-tua/kalender' && hasNewKalender ? (
+                          <span className="absolute -top-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-rose-500 ring-2 ring-white" />
                         ) : null}
                       </div>
                       <span className="text-[10px] font-bold">{item.name}</span>
@@ -534,6 +576,9 @@ export default function ParentLayout() {
       )}
       {/* ── Account Switcher Modal (opened via long-press on Profil tab) ── */}
       <AccountSwitcherModal open={showAccountModal} onClose={() => setShowAccountModal(false)} />
+      {userData?.username && isProfileComplete && (
+        <BirthPlacePromptModal studentNis={userData.username} />
+      )}
     </div>
   );
 }

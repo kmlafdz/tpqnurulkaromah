@@ -85,17 +85,40 @@ export default function AdminDashboard() {
       setActiveTeachers(active);
     });
 
-    // 2. Fetch Students (real-time)
+    // 2. Fetch Students (real-time) + track active student IDs for accurate attendance counts
+    let activeStudentIds = new Set<string>();
+    let rawTodayAttendanceDocs: any[] = [];
+
+    const recomputeTodayAttendance = () => {
+      let h = 0;
+      let i = 0;
+      let s = 0;
+      rawTodayAttendanceDocs.forEach((data) => {
+        if (activeStudentIds.size > 0 && !activeStudentIds.has(data.studentId)) return;
+        const status = data.status;
+        if (status === 'H') h++;
+        else if (status === 'I') i++;
+        else if (status === 'S') s++;
+      });
+      setHadirCount(h);
+      setIzinCount(i);
+      setSakitCount(s);
+    };
+
     const unsubscribeStudents = onSnapshot(collection(db, 'students'), (snap) => {
       let active = 0;
+      const nextIds = new Set<string>();
       snap.forEach(docSnap => {
         const data = docSnap.data();
         if (data.isActive !== false) {
           active++;
+          nextIds.add(docSnap.id);
         }
       });
+      activeStudentIds = nextIds;
       setTotalStudents(snap.size);
       setActiveStudents(active);
+      recomputeTodayAttendance();
     });
 
     // 3. Fetch Classes (real-time)
@@ -107,24 +130,14 @@ export default function AdminDashboard() {
       setMalamClasses(malam);
     });
 
-    // 4. Fetch Student Attendance for Today (real-time)
+    // 4. Fetch Student Attendance for Today (real-time, active students only)
     const todayAttendanceQ = query(
       collection(db, 'attendance'),
       where('date', '==', today)
     );
     const unsubscribeTodayAttendance = onSnapshot(todayAttendanceQ, (snap) => {
-      let h = 0;
-      let i = 0;
-      let s = 0;
-      snap.forEach(docSnap => {
-        const status = docSnap.data().status;
-        if (status === 'H') h++;
-        else if (status === 'I') i++;
-        else if (status === 'S') s++;
-      });
-      setHadirCount(h);
-      setIzinCount(i);
-      setSakitCount(s);
+      rawTodayAttendanceDocs = snap.docs.map((d) => d.data());
+      recomputeTodayAttendance();
     });
 
     // 5. Fetch Teacher Attendance for Today (real-time)
@@ -150,14 +163,14 @@ export default function AdminDashboard() {
     };
   }, []);
 
-  // Compute percentages & donut segments
+  // Compute percentages & donut segments (only active students count toward attendance)
   const hCount = hadirCount;
   const iCount = izinCount;
   const sCount = sakitCount;
-  const aCount = Math.max(0, totalStudents - (hCount + iCount + sCount));
+  const aCount = Math.max(0, activeStudents - (hCount + iCount + sCount));
 
-  const totalSt = totalStudents || 1;
-  const hPct = totalStudents > 0 ? Math.round((hCount / totalSt) * 100) : 0;
+  const totalSt = activeStudents || 1;
+  const hPct = activeStudents > 0 ? Math.round((hCount / totalSt) * 100) : 0;
   const iPct = totalStudents > 0 ? Math.round((iCount / totalSt) * 100) : 0;
   const sPct = totalStudents > 0 ? Math.round((sCount / totalSt) * 100) : 0;
   const aPct = totalStudents > 0 ? Math.max(0, 100 - (hPct + iPct + sPct)) : 100;

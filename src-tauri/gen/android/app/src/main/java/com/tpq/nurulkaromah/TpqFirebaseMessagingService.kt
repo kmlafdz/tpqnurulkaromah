@@ -32,7 +32,8 @@ class TpqFirebaseMessagingService : FirebaseMessagingService() {
             val senderName = remoteMessage.data["senderName"]
                 ?.takeIf { it.isNotBlank() }
                 ?: title.removePrefix("Pesan Baru dari ").ifBlank { "Grup TPQ" }
-            TpqFcmBridge.showChatNotification(applicationContext, senderName, body)
+            val senderAvatar = remoteMessage.data["senderAvatar"] ?: ""
+            TpqFcmBridge.showChatNotification(applicationContext, senderName, body, senderAvatar)
         } else {
             TpqFcmBridge.showLocalNotificationWithContext(applicationContext, title, body)
         }

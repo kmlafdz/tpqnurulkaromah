@@ -4,6 +4,7 @@ import { collection, doc, getDoc, onSnapshot, query, where } from 'firebase/fire
 import { QRCodeSVG } from 'qrcode.react';
 import { db } from '@/lib/firebase';
 import { useAuthStore } from '@/store/authStore';
+import ModalPortal from '@/components/ModalPortal';
 import { type ExamPeriod, getExamPeriodStatus, getLocalTodayDateString } from '@/lib/examTypes';
 import {
   Award,
@@ -263,39 +264,41 @@ export default function StudentDashboard() {
         </div>
       </div>
 
-      {/* Fullscreen QR Popup for Easy Scanning */}
+      {/* Fullscreen QR Popup rendered via ModalPortal so it never bleeds into other tabs */}
       {showLargeQr && (
-        <div
-          onClick={() => setShowLargeQr(false)}
-          className="fixed inset-0 z-[999] bg-black/75 backdrop-blur-sm flex items-center justify-center p-5"
-        >
+        <ModalPortal>
           <div
-            onClick={(e) => e.stopPropagation()}
-            className="bg-white rounded-3xl p-6 max-w-xs w-full text-center space-y-4 shadow-2xl"
+            onClick={() => setShowLargeQr(false)}
+            className="fixed inset-0 z-[999] bg-black/75 backdrop-blur-sm flex items-center justify-center p-5"
           >
-            <div>
-              <p className="text-[10px] font-black uppercase tracking-widest text-[#5A29D6]">
-                Kartu Absensi Santri
-              </p>
-              <h3 className="text-base font-black text-slate-900 mt-1">
-                {studentData?.name || userData?.displayName}
-              </h3>
-              <p className="text-xs font-mono text-slate-500">
-                NIS: {studentNis} • {studentData?.className || '-'}
-              </p>
-            </div>
-            <div className="p-4 bg-white border-2 border-purple-100 rounded-2xl inline-block">
-              <QRCodeSVG value={studentNis || 'TPQ'} size={210} level="H" />
-            </div>
-            <button
-              type="button"
-              onClick={() => setShowLargeQr(false)}
-              className="w-full py-2.5 rounded-2xl bg-[#5A29D6] text-white font-bold text-xs cursor-pointer"
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="bg-white rounded-3xl p-6 max-w-xs w-full text-center space-y-4 shadow-2xl"
             >
-              Tutup
-            </button>
+              <div>
+                <p className="text-[10px] font-black uppercase tracking-widest text-[#5A29D6]">
+                  Kartu Absensi Santri
+                </p>
+                <h3 className="text-base font-black text-slate-900 mt-1">
+                  {studentData?.name || userData?.displayName}
+                </h3>
+                <p className="text-xs font-mono text-slate-500">
+                  NIS: {studentNis} • {studentData?.className || '-'}
+                </p>
+              </div>
+              <div className="p-4 bg-white border-2 border-purple-100 rounded-2xl inline-block">
+                <QRCodeSVG value={studentNis || 'TPQ'} size={210} level="H" />
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowLargeQr(false)}
+                className="w-full py-2.5 rounded-2xl bg-[#5A29D6] text-white font-bold text-xs cursor-pointer"
+              >
+                Tutup
+              </button>
+            </div>
           </div>
-        </div>
+        </ModalPortal>
       )}
     </div>
   );

@@ -406,7 +406,12 @@ export default function ParentPembayaran() {
 
               {/* Desktop Table */}
               <Card className="hidden md:block border-0 shadow-soft bg-white rounded-3xl overflow-hidden">
-                <div className="overflow-x-auto">
+                <div
+                  className="overflow-x-auto touch-pan-x"
+                  onTouchStart={(e) => e.stopPropagation()}
+                  onTouchMove={(e) => e.stopPropagation()}
+                  onTouchEnd={(e) => e.stopPropagation()}
+                >
                   <table className="w-full text-sm text-left">
                     <thead className="text-xs text-muted-foreground uppercase bg-muted/20 border-b border-gray-100">
                       <tr>

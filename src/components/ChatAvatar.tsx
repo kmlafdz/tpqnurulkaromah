@@ -4,6 +4,13 @@ import { db } from '@/lib/firebase';
 
 let cachedAvatarMap: Record<string, string> | null = null;
 let pendingFetch: Promise<Record<string, string>> | null = null;
+const avatarListeners = new Set<() => void>();
+
+export function invalidateChatAvatarCache() {
+  cachedAvatarMap = null;
+  pendingFetch = null;
+  avatarListeners.forEach((fn) => fn());
+}
 
 async function fetchAllUserAvatars(): Promise<Record<string, string>> {
   if (cachedAvatarMap) return cachedAvatarMap;
@@ -60,11 +67,16 @@ export function useChatAvatarMap(): Record<string, string> {
 
   useEffect(() => {
     let active = true;
-    fetchAllUserAvatars().then((map) => {
-      if (active) setAvatarMap(map);
-    });
+    const load = () => {
+      fetchAllUserAvatars().then((map) => {
+        if (active) setAvatarMap(map);
+      });
+    };
+    load();
+    avatarListeners.add(load);
     return () => {
       active = false;
+      avatarListeners.delete(load);
     };
   }, []);
 

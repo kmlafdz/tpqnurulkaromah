@@ -8,6 +8,8 @@ import { getHomePathForRole, useRequireFirebaseAuth } from '@/lib/authHelper';
 import { isNativeApp } from '@/lib/platform';
 import { useAlertConfirm } from '@/components/AlertConfirm';
 import AccountSwitcher, { AccountSwitcherModal } from '@/components/AccountSwitcher';
+import BirthPlacePromptModal from '@/components/BirthPlacePromptModal';
+import { getSectionLastSeen, markSectionSeen, useSectionSeenVersion } from '@/lib/newItemTracker';
 import StudentDashboard from './StudentDashboard';
 import StudentGameHub from './StudentGameHub';
 import IslamicRunnerGame from './IslamicRunnerGame';
@@ -66,7 +68,9 @@ export default function StudentLayout() {
 
   const [showAccountModal, setShowAccountModal] = useState(false);
   const [unreadClassChat, setUnreadClassChat] = useState(0);
+  const [hasNewKalender, setHasNewKalender] = useState(false);
   const [studentClassName, setStudentClassName] = useState('');
+  const seenVersion = useSectionSeenVersion();
 
   // Long-press on Profil tab -> AccountSwitcherModal
   const profileLongPressTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -198,6 +202,30 @@ export default function StudentLayout() {
     });
     return () => unsub();
   }, [userData?.username, studentClassName, location.pathname]);
+
+  // Red dot indicator for new calendar events / exam periods (clears when Kalender opened)
+  useEffect(() => {
+    if (!userData?.username) return;
+    const uname = userData.username;
+    if (location.pathname === '/santri/kalender') {
+      markSectionSeen(uname, 'kalender');
+      setHasNewKalender(false);
+    }
+    const unsub = onSnapshot(collection(db, 'academic_calendar'), (snap) => {
+      if (location.pathname === '/santri/kalender') {
+        setHasNewKalender(false);
+        return;
+      }
+      const cutoff = getSectionLastSeen(uname, 'kalender');
+      let foundNew = false;
+      snap.forEach((d) => {
+        const ts = String(d.data()?.updatedAt || '');
+        if (ts && ts > cutoff) foundNew = true;
+      });
+      setHasNewKalender(foundNew);
+    });
+    return () => unsub();
+  }, [userData?.username, location.pathname, seenVersion]);
 
   const isFullscreenSubpage = FULLSCREEN_SUBPAGES.includes(location.pathname);
   const currentTabIndex = BOTTOM_BAR_PATHS.indexOf(location.pathname);
@@ -555,6 +583,8 @@ export default function StudentLayout() {
                           <span className="absolute -top-1 -right-1.5 min-w-[16px] h-[16px] px-1 rounded-full bg-rose-500 text-white text-[9px] font-black flex items-center justify-center shadow">
                             {item.badge > 99 ? '99+' : item.badge}
                           </span>
+                        ) : item.path === '/santri/kalender' && hasNewKalender ? (
+                          <span className="absolute -top-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-rose-500 ring-2 ring-white" />
                         ) : null}
                       </div>
                       <span className="text-[10px] font-bold">{item.name}</span>
@@ -572,6 +602,9 @@ export default function StudentLayout() {
         open={showAccountModal}
         onClose={() => setShowAccountModal(false)}
       />
+      {(userData?.studentId || userData?.username) && (
+        <BirthPlacePromptModal studentNis={userData.studentId || userData.username} />
+      )}
     </div>
   );
 }

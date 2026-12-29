@@ -21,6 +21,7 @@ import {
   sanitizeMaterialHtml,
 } from '@/lib/materiExporter';
 import MaterialDocumentModal from '@/components/MaterialDocumentModal';
+import ModalPortal from '@/components/ModalPortal';
 import { useAuthStore } from '@/store/authStore';
 import { useAlertConfirm } from '@/components/AlertConfirm';
 import { Button } from '@/components/ui/button';
@@ -121,6 +122,7 @@ export default function MateriPage() {
   const [loading, setLoading] = useState(true);
 
   const [selectedCategoryId, setSelectedCategoryId] = useState<string>('ALL');
+  const [showCategoryManager, setShowCategoryManager] = useState<boolean>(false);
   const [searchQuery, setSearchQuery] = useState('');
 
   // New Category state
@@ -745,29 +747,112 @@ export default function MateriPage() {
         </div>
       </div>
 
-      {/* Category Manager Card */}
-      <Card className="border-slate-200/80 shadow-xs bg-white">
-        <CardContent className="p-4 sm:p-5 space-y-3.5">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div className="flex items-center gap-2">
-              <Tag className="w-4 h-4 text-[#5A29D6]" />
-              <h2 className="font-extrabold text-sm text-slate-900">
-                Kategori Materi ({categories.length})
-              </h2>
+      {/* Sleek Category Filter Bar + Dedicated Category Manager Button */}
+      <Card className="border-slate-200/80 shadow-xs bg-white rounded-2xl">
+        <CardContent className="p-3.5 sm:p-4 space-y-3">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 min-w-0">
+              <div className="w-7 h-7 rounded-xl bg-purple-100 text-[#5A29D6] flex items-center justify-center shrink-0">
+                <Tag className="w-3.5 h-3.5" />
+              </div>
+              <div className="min-w-0">
+                <h2 className="font-extrabold text-xs sm:text-sm text-slate-900 leading-tight">
+                  Kategori Materi
+                </h2>
+                <p className="text-[10px] text-slate-400">
+                  {categories.length} kategori • {materials.length} total dokumen
+                </p>
+              </div>
             </div>
 
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={() => setShowCategoryManager(true)}
+              className="h-8 px-3 rounded-xl border-purple-200 text-[#5A29D6] hover:bg-purple-50 text-xs font-extrabold gap-1.5 cursor-pointer shrink-0"
+            >
+              <FolderPlus className="w-3.5 h-3.5" />
+              Kelola Kategori
+            </Button>
+          </div>
+
+          <div
+            className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5"
+            onTouchStart={(e) => e.stopPropagation()}
+            onTouchMove={(e) => e.stopPropagation()}
+            onTouchEnd={(e) => e.stopPropagation()}
+          >
+            <button
+              type="button"
+              onClick={() => setSelectedCategoryId('ALL')}
+              className={`px-3 py-1.5 rounded-full text-xs font-bold border transition-all cursor-pointer shrink-0 ${
+                selectedCategoryId === 'ALL'
+                  ? 'bg-[#5A29D6] text-white border-[#5A29D6] shadow-xs'
+                  : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
+              }`}
+            >
+              Semua ({materials.length})
+            </button>
+            {categories.map((cat) => {
+              const count = materials.filter((m) => m.categoryId === cat.id).length;
+              const active = selectedCategoryId === cat.id;
+              return (
+                <button
+                  key={cat.id}
+                  type="button"
+                  onClick={() => setSelectedCategoryId(cat.id)}
+                  className={`px-3 py-1.5 rounded-full text-xs font-bold border transition-all cursor-pointer shrink-0 ${
+                    active
+                      ? 'bg-[#5A29D6] text-white border-[#5A29D6] shadow-xs'
+                      : 'bg-violet-50/70 text-[#2E0B85] border-violet-200 hover:bg-violet-100/70'
+                  }`}
+                >
+                  {cat.name} <span className="opacity-70 ml-0.5">({count})</span>
+                </button>
+              );
+            })}
+          </div>
+        </CardContent>
+      </Card>
+
+      {/* Dedicated Modal for Adding & Deleting Categories Safely */}
+      {showCategoryManager && (
+        <ModalPortal>
+          <div
+            onClick={() => setShowCategoryManager(false)}
+            className="fixed inset-0 z-[100] bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4"
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="bg-white rounded-3xl w-full max-w-md shadow-2xl border border-purple-100 overflow-hidden"
+            >
+          <div className="bg-gradient-to-r from-[#2E0B85] to-[#5A29D6] px-5 py-4 text-white flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <Tag className="w-4 h-4 text-amber-300" />
+              <h3 className="font-black text-sm">Kelola Kategori Materi</h3>
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowCategoryManager(false)}
+              className="w-7 h-7 rounded-xl bg-white/15 hover:bg-white/25 flex items-center justify-center cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+
+          <div className="p-5 space-y-4">
             <form onSubmit={handleCreateCategory} className="flex items-center gap-2">
               <Input
                 value={newCategoryName}
                 onChange={(e) => setNewCategoryName(e.target.value)}
-                placeholder="Nama kategori baru (mis. Tajwid)..."
-                className="h-9 text-xs w-56 sm:w-64"
+                placeholder="Tambah kategori baru (mis. Tajwid)..."
+                className="h-10 text-xs flex-1 rounded-xl"
               />
               <Button
                 type="submit"
-                size="sm"
                 disabled={savingCategory || !newCategoryName.trim()}
-                className="h-9 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold gap-1 cursor-pointer"
+                className="h-10 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold gap-1.5 cursor-pointer shrink-0"
               >
                 {savingCategory ? (
                   <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -777,55 +862,45 @@ export default function MateriPage() {
                 Tambah
               </Button>
             </form>
-          </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={() => setSelectedCategoryId('ALL')}
-              className={`px-3 py-1.5 rounded-full text-xs font-bold border transition-all cursor-pointer ${
-                selectedCategoryId === 'ALL'
-                  ? 'bg-[#5A29D6] text-white border-[#5A29D6]'
-                  : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
-              }`}
-            >
-              Semua Kategori ({materials.length})
-            </button>
-            {categories.map((cat) => {
-              const count = materials.filter((m) => m.categoryId === cat.id).length;
-              const active = selectedCategoryId === cat.id;
-              return (
-                <div
-                  key={cat.id}
-                  className={`inline-flex items-center rounded-full border text-xs font-bold transition-all ${
-                    active
-                      ? 'bg-[#5A29D6] text-white border-[#5A29D6]'
-                      : 'bg-violet-50/70 text-[#2E0B85] border-violet-200'
-                  }`}
-                >
-                  <button
-                    type="button"
-                    onClick={() => setSelectedCategoryId(cat.id)}
-                    className="px-3 py-1.5 cursor-pointer"
-                  >
-                    {cat.name} ({count})
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleDeleteCategory(cat)}
-                    className={`pr-2.5 pl-0.5 py-1.5 opacity-70 hover:opacity-100 cursor-pointer ${
-                      active ? 'text-white' : 'text-rose-600'
-                    }`}
-                    title="Hapus kategori"
-                  >
-                    <X className="w-3 h-3" />
-                  </button>
-                </div>
-              );
-            })}
+            <div className="max-h-64 overflow-y-auto space-y-2 pr-0.5">
+              {categories.length === 0 ? (
+                <p className="text-xs text-slate-400 text-center py-6">
+                  Belum ada kategori. Tambahkan kategori pertama di atas.
+                </p>
+              ) : (
+                categories.map((cat) => {
+                  const count = materials.filter((m) => m.categoryId === cat.id).length;
+                  return (
+                    <div
+                      key={cat.id}
+                      className="flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-2xl bg-slate-50 border border-slate-100"
+                    >
+                      <div className="min-w-0">
+                        <p className="text-xs font-extrabold text-slate-800 truncate">{cat.name}</p>
+                        <p className="text-[10px] text-slate-400 font-semibold">
+                          {count} dokumen materi
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteCategory(cat)}
+                        className="px-2.5 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-600 text-[11px] font-bold flex items-center gap-1 cursor-pointer shrink-0 transition"
+                        title="Hapus kategori"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        Hapus
+                      </button>
+                    </div>
+                  );
+                })
+              )}
+            </div>
           </div>
-        </CardContent>
-      </Card>
+            </div>
+          </div>
+        </ModalPortal>
+      )}
 
       {/* Search */}
       <div className="relative">

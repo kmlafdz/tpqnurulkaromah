@@ -26,6 +26,7 @@ import { autoCloseExpiredSessions } from '@/lib/sessionHelper';
 import { findRunningExamPeriod, type ExamPeriod } from '@/lib/examTypes';
 import { useRequireFirebaseAuth, getHomePathForRole } from '@/lib/authHelper';
 import AccountSwitcher, { AccountSwitcherModal } from '@/components/AccountSwitcher';
+import { getSectionLastSeen, markSectionSeen, useSectionSeenVersion } from '@/lib/newItemTracker';
 import GuruDashboard from './GuruDashboard';
 import Absensi from './Absensi';
 import PesanPage from '../Pesan';
@@ -78,6 +79,8 @@ export default function GuruLayout() {
   const [teacherProfile, setTeacherProfile] = React.useState<{ name: string; photoUrl?: string } | null>(null);
   const [isExamPeriodActive, setIsExamPeriodActive] = React.useState<boolean>(false);
   const [unreadMessages, setUnreadMessages] = React.useState<number>(0);
+  const [hasNewKalender, setHasNewKalender] = React.useState<boolean>(false);
+  const seenVersion = useSectionSeenVersion();
   const [showAccountModal, setShowAccountModal] = React.useState<boolean>(false);
 
   const profilLongPressTimerRef = React.useRef<number | null>(null);
@@ -269,16 +272,25 @@ export default function GuruLayout() {
 
   React.useEffect(() => {
     if (!isHydrated || !userData?.username) return;
+    const uname = userData.username;
+    const key = `tpq_group_last_read_${uname}`;
+
     if (location.pathname === '/guru/pesan') {
+      localStorage.setItem(key, new Date().toISOString());
       setUnreadMessages(0);
-      return;
     }
+
     const unsub = onSnapshot(collection(db, 'group_messages'), (snap) => {
-      const lastRead = localStorage.getItem(`tpq_group_last_read_${userData.username}`) || '';
+      if (location.pathname === '/guru/pesan') {
+        localStorage.setItem(key, new Date().toISOString());
+        setUnreadMessages(0);
+        return;
+      }
+      const lastRead = localStorage.getItem(key) || '';
       let total = 0;
       snap.forEach((d) => {
         const data = d.data();
-        if (data.senderId !== userData.username && (!lastRead || (data.createdAt || '') > lastRead)) {
+        if (data.senderId !== uname && (!lastRead || (data.createdAt || '') > lastRead)) {
           total++;
         }
       });
@@ -286,6 +298,30 @@ export default function GuruLayout() {
     });
     return () => unsub();
   }, [userData?.username, isHydrated, location.pathname]);
+
+  // Red dot indicator for new calendar events (clears when Guru opens Kalender)
+  React.useEffect(() => {
+    if (!isHydrated || !userData?.username) return;
+    const uname = userData.username;
+    if (location.pathname === '/guru/kalender') {
+      markSectionSeen(uname, 'kalender');
+      setHasNewKalender(false);
+    }
+    const unsub = onSnapshot(collection(db, 'academic_calendar'), (snap) => {
+      if (location.pathname === '/guru/kalender') {
+        setHasNewKalender(false);
+        return;
+      }
+      const cutoff = getSectionLastSeen(uname, 'kalender');
+      let foundNew = false;
+      snap.forEach((d) => {
+        const ts = String(d.data()?.updatedAt || '');
+        if (ts && ts > cutoff) foundNew = true;
+      });
+      setHasNewKalender(foundNew);
+    });
+    return () => unsub();
+  }, [userData?.username, isHydrated, location.pathname, seenVersion]);
 
   React.useEffect(() => {
     if (!userData?.username) return;
@@ -549,11 +585,13 @@ export default function GuruLayout() {
                         }`}
                       >
                         <item.icon className="w-[18px] h-[18px]" />
-                        {item.badge > 0 && (
+                        {item.badge > 0 ? (
                           <span className="absolute -top-1 -right-1.5 min-w-[16px] h-[16px] px-1 rounded-full bg-rose-500 text-white text-[9px] font-black flex items-center justify-center shadow">
                             {item.badge > 99 ? '99+' : item.badge}
                           </span>
-                        )}
+                        ) : item.path === '/guru/kalender' && hasNewKalender ? (
+                          <span className="absolute -top-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-rose-500 ring-2 ring-white" />
+                        ) : null}
                       </div>
                       <span className="text-[10px] font-bold">{item.name}</span>
                     </>

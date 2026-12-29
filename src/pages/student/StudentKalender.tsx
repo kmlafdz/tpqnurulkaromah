@@ -149,28 +149,50 @@ export default function StudentKalender() {
               const rec = records[dateStr];
               const isSunday = new Date(currentYear, currentMonth, day).getDay() === 0;
               const isHoliday = rec ? rec.isHoliday : isSunday;
+              const hasEvent = Boolean(rec?.eventName);
               const hasExam = examPeriods.some((p) => dateStr >= p.startDate && dateStr <= p.endDate);
               const isToday = dateStr === todayStr;
 
               return (
                 <div
                   key={day}
-                  className={`aspect-square rounded-xl flex flex-col items-center justify-center text-xs font-bold border ${
+                  title={rec?.eventName || (hasExam ? 'Periode Ujian' : '')}
+                  className={`aspect-square rounded-xl flex flex-col items-center justify-center text-xs font-extrabold border-2 transition-all ${
                     isToday
-                      ? 'border-[#5A29D6] ring-2 ring-[#5A29D6]/20 bg-purple-50 text-[#2E0B85]'
+                      ? 'border-[#5A29D6] ring-2 ring-[#5A29D6]/30 bg-purple-100 text-[#2E0B85] shadow-xs'
                       : hasExam
-                        ? 'border-amber-200 bg-amber-50 text-amber-800'
-                        : isHoliday
-                          ? 'border-rose-100 bg-rose-50 text-rose-600'
-                          : rec?.eventName
-                            ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
-                            : 'border-transparent text-slate-700'
+                        ? 'border-amber-400 bg-amber-100 text-amber-900 shadow-2xs'
+                        : hasEvent && isHoliday
+                          ? 'border-rose-400 bg-rose-100 text-rose-800 shadow-2xs'
+                          : hasEvent
+                            ? 'border-emerald-400 bg-emerald-100 text-emerald-900 shadow-2xs'
+                            : isHoliday
+                              ? 'border-rose-100 bg-rose-50/70 text-rose-500'
+                              : 'border-transparent text-slate-700'
                   }`}
                 >
                   <span>{day}</span>
+                  {(hasExam || hasEvent) && (
+                    <span
+                      className={`w-2 h-2 rounded-full mt-0.5 ${
+                        hasExam ? 'bg-amber-600' : isHoliday ? 'bg-rose-600' : 'bg-emerald-600'
+                      }`}
+                    />
+                  )}
                 </div>
               );
             })}
+          </div>
+          <div className="flex items-center justify-center flex-wrap gap-3 mt-4 text-[11px] font-bold text-slate-500">
+            <span className="flex items-center gap-1.5">
+              <span className="w-2.5 h-2.5 rounded-full bg-amber-500" /> Ujian
+            </span>
+            <span className="flex items-center gap-1.5">
+              <span className="w-2.5 h-2.5 rounded-full bg-rose-500" /> Libur
+            </span>
+            <span className="flex items-center gap-1.5">
+              <span className="w-2.5 h-2.5 rounded-full bg-emerald-500" /> Agenda TPQ
+            </span>
           </div>
         </div>
 

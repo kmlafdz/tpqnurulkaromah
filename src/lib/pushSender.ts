@@ -6,6 +6,7 @@ export interface SendPushOptions {
   body: string;
   category?: string;
   senderName?: string;
+  senderAvatar?: string;
   targetUsername?: string;
   targetUsernames?: string[];
   targetRole?: 'admin' | 'teacher' | 'parent';
@@ -99,6 +100,7 @@ export async function sendPushNotification(opts: SendPushOptions): Promise<void>
         data: {
           category: opts.category || 'Info',
           ...(opts.senderName ? { senderName: opts.senderName } : {}),
+          ...(opts.senderAvatar ? { senderAvatar: opts.senderAvatar } : {}),
         },
       }),
     });

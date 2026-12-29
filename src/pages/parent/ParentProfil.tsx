@@ -38,6 +38,7 @@ export default function ParentProfil() {
   const [isEditing, setIsEditing] = useState(false);
   const [editForm, setEditForm] = useState({
     name: '',
+    birthPlace: '',
     birthDate: '',
     parentName: '',
     parentPhone: '',
@@ -64,6 +65,7 @@ export default function ParentProfil() {
         setStudentData(data);
         setEditForm({
           name: data.name || '',
+          birthPlace: data.birthPlace || '',
           birthDate: data.birthDate || '',
           parentName: data.parentName || '',
           parentPhone: data.parentPhone || '',
@@ -141,6 +143,7 @@ export default function ParentProfil() {
       const studentRef = doc(db, 'students', userData!.username);
       const updateData = {
         name: editForm.name.trim().toUpperCase(),
+        birthPlace: editForm.birthPlace.trim().toUpperCase(),
         birthDate: editForm.birthDate,
         parentName: editForm.parentName.trim().toUpperCase(),
         parentPhone: phoneDigits,
@@ -290,6 +293,16 @@ export default function ParentProfil() {
 
               {/* Child Birth Date */}
               <div className="space-y-1">
+                <div>
+                  <label className="text-[11px] font-bold text-gray-500">Tempat Lahir Anak</label>
+                  <input
+                    type="text"
+                    value={editForm.birthPlace}
+                    onChange={e => setEditForm({ ...editForm, birthPlace: e.target.value.toUpperCase() })}
+                    placeholder="Contoh: BEKASI"
+                    className="w-full h-10 px-3 rounded-xl border border-gray-200 text-sm font-medium mt-1"
+                  />
+                </div>
                 <label className="text-[11px] font-bold text-gray-500">Tanggal Lahir Anak</label>
                 <input
                   type="date"
@@ -374,6 +387,7 @@ export default function ParentProfil() {
                 { label: 'Username Akun Santri', value: studentData?.studentUsername || 'Belum diaktifkan' },
                 { label: 'Kelas Santri',        value: studentData?.className },
                 { label: 'Jenis Kelamin Santri', value: studentData?.gender === 'L' ? 'Laki-laki' : studentData?.gender === 'P' ? 'Perempuan' : '-' },
+                { label: 'Tempat Lahir Santri', value: studentData?.birthPlace || '-' },
                 { label: 'Tanggal Lahir Santri', value: studentData?.birthDate },
                 { label: 'Nama Orang Tua/Wali',  value: studentData?.parentName },
                 { label: 'No. HP Orang Tua (WA)', value: studentData?.parentPhone || '-' },

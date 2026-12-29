@@ -24,10 +24,11 @@ import {
   ArrowLeft,
 } from '@/components/VadivamIcons';
 import { db } from '@/lib/firebase';
-import { collection, onSnapshot } from 'firebase/firestore';
+import { collection, doc, onSnapshot } from 'firebase/firestore';
 import { useAlertConfirm } from '@/components/AlertConfirm';
 import { autoCloseExpiredSessions } from '@/lib/sessionHelper';
 import { useRequireFirebaseAuth, getHomePathForRole } from '@/lib/authHelper';
+import { canAdminAccessPath } from '@/lib/adminPermissions';
 import AccountSwitcher, { AccountSwitcherModal } from '@/components/AccountSwitcher';
 import AdminDashboard from './AdminDashboard';
 import PembayaranAdmin from './PembayaranAdmin';
@@ -85,6 +86,11 @@ export default function AdminLayout() {
   const isMobile = useIsMobile();
   const [unreadMessages, setUnreadMessages] = React.useState(0);
   const [showAccountModal, setShowAccountModal] = React.useState(false);
+  const [adminProfile, setAdminProfile] = React.useState<{
+    displayName?: string;
+    photoUrl?: string;
+    allowedFeatures?: string[] | null;
+  }>({});
   const { showConfirm } = useAlertConfirm();
 
   const currentTabIndex = ADMIN_PRIMARY_PATHS.indexOf(location.pathname);
@@ -237,18 +243,55 @@ export default function AdminLayout() {
     }
   }, []);
 
+  // Listen to admin profile (displayName, photoUrl) & developer-assigned allowedFeatures
+  React.useEffect(() => {
+    if (!userData?.username) return;
+    const unsub = onSnapshot(
+      doc(db, 'users', userData.username),
+      (snap) => {
+        if (snap.exists()) {
+          const d = snap.data();
+          setAdminProfile({
+            displayName: d.displayName || d.name || userData.username,
+            photoUrl: d.photoUrl || '',
+            allowedFeatures: Array.isArray(d.allowedFeatures) ? d.allowedFeatures : null,
+          });
+        }
+      },
+      () => {}
+    );
+    return () => unsub();
+  }, [userData?.username]);
+
+  // Redirect if this non-developer admin opens a restricted route directly
+  React.useEffect(() => {
+    if (!userData?.username || userData.role !== 'admin') return;
+    if (!canAdminAccessPath(userData.username, adminProfile.allowedFeatures, location.pathname)) {
+      navigate('/admin', { replace: true });
+    }
+  }, [userData?.username, userData?.role, adminProfile.allowedFeatures, location.pathname, navigate]);
+
   React.useEffect(() => {
     if (!isHydrated || !userData?.username) return;
+    const uname = userData.username;
+    const key = `tpq_group_last_read_${uname}`;
+
     if (location.pathname === '/admin/pesan') {
+      localStorage.setItem(key, new Date().toISOString());
       setUnreadMessages(0);
-      return;
     }
+
     const unsub = onSnapshot(collection(db, 'group_messages'), (snap) => {
-      const lastRead = localStorage.getItem(`tpq_group_last_read_${userData.username}`) || '';
+      if (location.pathname === '/admin/pesan') {
+        localStorage.setItem(key, new Date().toISOString());
+        setUnreadMessages(0);
+        return;
+      }
+      const lastRead = localStorage.getItem(key) || '';
       let total = 0;
       snap.forEach((d) => {
         const data = d.data();
-        if (data.senderId !== userData.username && (!lastRead || (data.createdAt || '') > lastRead)) {
+        if (data.senderId !== uname && (!lastRead || (data.createdAt || '') > lastRead)) {
           total++;
         }
       });
@@ -311,7 +354,7 @@ export default function AdminLayout() {
     }
   };
 
-  // Full desktop sidebar items (unchanged)
+  // Full desktop sidebar items filtered by developer ACL
   const navItems = [
     { name: 'Dashboard', path: '/admin', icon: LayoutDashboard, exact: true },
     { name: 'Guru', path: '/admin/guru', icon: Users },
@@ -329,16 +372,20 @@ export default function AdminLayout() {
     { name: 'Pembayaran', path: '/admin/pembayaran', icon: CreditCard },
     { name: 'Galeri', path: '/admin/galeri', icon: ImageIcon },
     { name: 'Pengaturan', path: '/admin/pengaturan', icon: Settings },
-  ];
+  ].filter((item) =>
+    canAdminAccessPath(userData?.username, adminProfile.allowedFeatures, item.path)
+  );
 
-  // Mobile bottom navigation (5 primary tabs, matching Wali Santri style)
+  // Mobile bottom navigation (filtered by developer ACL)
   const mobileBottomNav = [
     { name: 'Beranda', path: '/admin', icon: LayoutDashboard, exact: true, badge: 0 },
     { name: 'Bayar', path: '/admin/pembayaran', icon: CreditCard, exact: false, badge: 0 },
     { name: 'Pesan', path: '/admin/pesan', icon: MessageCircle, exact: false, badge: unreadMessages },
     { name: 'Absensi', path: '/admin/absensi', icon: CalendarCheck, exact: false, badge: 0 },
     { name: 'Atur', path: '/admin/pengaturan', icon: Settings, exact: false, badge: 0 },
-  ];
+  ].filter((item) =>
+    canAdminAccessPath(userData?.username, adminProfile.allowedFeatures, item.path)
+  );
 
   const isMobileSubpage = isMobile && !ADMIN_PRIMARY_PATH_SET.has(location.pathname);
   const subpageTitle = ADMIN_SUBPAGE_TITLES[location.pathname] || 'Menu Admin';
@@ -387,12 +434,24 @@ export default function AdminLayout() {
         {/* User Info & Logout */}
         <div className="p-4 border-t border-white/10 bg-black/10 backdrop-blur-sm shrink-0">
           <div className="mb-4 px-3 flex items-center gap-3">
-            <div className="w-10 h-10 rounded-full bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 flex items-center justify-center font-extrabold shadow-inner">
-              {userData?.username?.charAt(0).toUpperCase() || 'A'}
-            </div>
+            {adminProfile.photoUrl ? (
+              <img
+                src={adminProfile.photoUrl}
+                alt={adminProfile.displayName || 'Admin'}
+                className="w-10 h-10 rounded-full object-cover border border-emerald-500/40 shrink-0"
+              />
+            ) : (
+              <div className="w-10 h-10 rounded-full bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 flex items-center justify-center font-extrabold shadow-inner shrink-0">
+                {(adminProfile.displayName || userData?.username || 'A').charAt(0).toUpperCase()}
+              </div>
+            )}
             <div className="min-w-0">
-              <p className="font-bold text-sm text-white truncate">{userData?.username || 'Kemal (Admin)'}</p>
-              <p className="text-[10px] text-emerald-400 font-semibold tracking-wider uppercase">Administrator</p>
+              <p className="font-bold text-sm text-white truncate">
+                {adminProfile.displayName || userData?.displayName || userData?.username || 'Admin'}
+              </p>
+              <p className="text-[10px] text-emerald-400 font-semibold tracking-wider uppercase">
+                Administrator
+              </p>
             </div>
           </div>
           <div className="mb-3">
