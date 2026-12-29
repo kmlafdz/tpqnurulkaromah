@@ -48,12 +48,13 @@ function pemToArrayBuffer(pem) {
 }
 
 async function getGoogleAccessToken(serviceAccount, scopes) {
+  const scopeStr = Array.isArray(scopes) ? scopes.join(' ') : String(scopes || '');
   const now = Math.floor(Date.now() / 1000);
   const header = base64UrlEncode(JSON.stringify({ alg: 'RS256', typ: 'JWT' }));
   const claim = base64UrlEncode(
     JSON.stringify({
       iss: serviceAccount.client_email,
-      scope: scopes,
+      scope: scopeStr,
       aud: 'https://oauth2.googleapis.com/token',
       iat: now,
       exp: now + 3600,
