@@ -22,7 +22,7 @@ function getCorsHeaders(request) {
   return {
     'Access-Control-Allow-Origin': allowOrigin,
     'Access-Control-Allow-Methods': 'POST, OPTIONS',
-    'Access-Control-Allow-Headers': 'Content-Type, X-TPQ-Secret',
+    'Access-Control-Allow-Headers': 'Content-Type, X-TPQ-Secret, Authorization',
     Vary: 'Origin',
   };
 }
@@ -167,9 +167,7 @@ async function patchFirestoreDoc(accessToken, docName, fieldsMap) {
   const mask = fieldNames.map((f) => `updateMask.fieldPaths=${encodeURIComponent(f)}`).join('&');
   const fields = {};
   for (const k of fieldNames) {
-    const val = fieldsMap[k];
-    if (typeof val === 'boolean') fields[k] = { booleanValue: val };
-    else fields[k] = { stringValue: String(val ?? '') };
+    fields[k] = toFirestoreField(fieldsMap[k]);
   }
   await fetch(`https://firestore.googleapis.com/v1/${docName}?${mask}`, {
     method: 'PATCH',
@@ -179,6 +177,593 @@ async function patchFirestoreDoc(accessToken, docName, fieldsMap) {
     },
     body: JSON.stringify({ fields }),
   });
+}
+
+// ── Closed-Loop TPQ Wallet Security Helpers (Firebase JWT + Salted PIN) ──────
+let cachedGoogleJwks = null;
+let cachedGoogleJwksAt = 0;
+
+function base64UrlToUint8Array(str) {
+  const pad = '='.repeat((4 - (str.length % 4)) % 4);
+  const b64 = (str + pad).replace(/-/g, '+').replace(/_/g, '/');
+  const bin = atob(b64);
+  const arr = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+  return arr;
+}
+
+async function getFirebasePublicJwks() {
+  const now = Date.now();
+  if (cachedGoogleJwks && now - cachedGoogleJwksAt < 3600 * 1000) {
+    return cachedGoogleJwks;
+  }
+  const res = await fetch(
+    'https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com'
+  );
+  if (!res.ok) throw new Error('Failed to fetch Google JWKS');
+  const json = await res.json();
+  cachedGoogleJwks = json.keys || [];
+  cachedGoogleJwksAt = now;
+  return cachedGoogleJwks;
+}
+
+async function verifyFirebaseIdToken(authHeader, projectId) {
+  if (!authHeader || !authHeader.startsWith('Bearer ')) {
+    return null;
+  }
+  const token = authHeader.slice(7).trim();
+  const parts = token.split('.');
+  if (parts.length !== 3) return null;
+
+  try {
+    const header = JSON.parse(new TextDecoder().decode(base64UrlToUint8Array(parts[0])));
+    const payload = JSON.parse(new TextDecoder().decode(base64UrlToUint8Array(parts[1])));
+    const nowSec = Math.floor(Date.now() / 1000);
+
+    if (header.alg !== 'RS256' || !header.kid) return null;
+    if (payload.aud !== projectId) return null;
+    if (payload.iss !== `https://securetoken.google.com/${projectId}`) return null;
+    if (!payload.sub || typeof payload.exp !== 'number' || payload.exp < nowSec) return null;
+
+    const keys = await getFirebasePublicJwks();
+    const jwk = keys.find((k) => k.kid === header.kid);
+    if (!jwk) return null;
+
+    const cryptoKey = await crypto.subtle.importKey(
+      'jwk',
+      jwk,
+      { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' },
+      false,
+      ['verify']
+    );
+    const sigBytes = base64UrlToUint8Array(parts[2]);
+    const dataBytes = new TextEncoder().encode(`${parts[0]}.${parts[1]}`);
+    const valid = await crypto.subtle.verify('RSASSA-PKCS1-v1_5', cryptoKey, sigBytes, dataBytes);
+    if (!valid) return null;
+
+    const email = String(payload.email || '').toLowerCase();
+    const emailPrefix = email.includes('@') ? email.split('@')[0] : '';
+    return { uid: payload.sub, email, emailPrefix };
+  } catch {
+    return null;
+  }
+}
+
+async function resolveAuthenticatedUser(projectId, accessToken, authHeader) {
+  const claims = await verifyFirebaseIdToken(authHeader, projectId);
+  if (!claims || !claims.emailPrefix) return null;
+
+  let userDoc = await getFirestoreDoc(projectId, accessToken, `users/${claims.emailPrefix}`);
+  let userDocId = claims.emailPrefix;
+  if (!userDoc) {
+    const upper = claims.emailPrefix.toUpperCase();
+    userDoc = await getFirestoreDoc(projectId, accessToken, `users/${upper}`);
+    userDocId = upper;
+  }
+  if (!userDoc || userDoc.isActive === false) return null;
+
+  return {
+    docId: userDocId,
+    username: String(userDoc.username || userDocId),
+    role: String(userDoc.role || ''),
+    displayName: String(userDoc.displayName || userDoc.name || userDoc.username || userDocId),
+  };
+}
+
+async function hashWalletPin(pin, salt) {
+  const raw = new TextEncoder().encode(`TPQ_WALLET_V1:${salt}:${pin}`);
+  const digest = await crypto.subtle.digest('SHA-256', raw);
+  return Array.from(new Uint8Array(digest))
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('');
+}
+
+function generateSalt() {
+  const bytes = new Uint8Array(12);
+  crypto.getRandomValues(bytes);
+  return Array.from(bytes)
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('');
+}
+
+function jsonResp(obj, status, corsHeaders) {
+  return new Response(JSON.stringify(obj), {
+    status,
+    headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+  });
+}
+
+async function handleWalletRoute(pathname, request, env, corsHeaders) {
+  if (!env.FIREBASE_SERVICE_ACCOUNT) {
+    return jsonResp({ error: 'FIREBASE_SERVICE_ACCOUNT belum dikonfigurasi' }, 500, corsHeaders);
+  }
+  const serviceAccount = JSON.parse(env.FIREBASE_SERVICE_ACCOUNT);
+  const projectId = serviceAccount.project_id;
+  const accessToken = await getGoogleAccessToken(serviceAccount, [
+    'https://www.googleapis.com/auth/datastore',
+    'https://www.googleapis.com/auth/firebase.messaging',
+  ]);
+
+  const actor = await resolveAuthenticatedUser(
+    projectId,
+    accessToken,
+    request.headers.get('Authorization')
+  );
+  if (!actor) {
+    return jsonResp({ error: 'Sesi login tidak valid. Silakan login ulang.' }, 401, corsHeaders);
+  }
+
+  const body = await request.json().catch(() => ({}));
+  const nowIso = new Date().toISOString();
+  const todayWib = getWibDateStr(0).ymd;
+
+  const ensureWalletDoc = async (studentId) => {
+    const existing = await getFirestoreDoc(projectId, accessToken, `wallets/${studentId}`);
+    if (existing) return existing;
+    const student = await getFirestoreDoc(projectId, accessToken, `students/${studentId}`);
+    const initial = {
+      studentId,
+      studentName: String(student?.name || studentId),
+      className: String(student?.className || ''),
+      balance: 0,
+      tosAccepted: false,
+      tosVersion: '',
+      tosAcceptedAt: '',
+      pinHash: '',
+      pinSalt: '',
+      pinFailedAttempts: 0,
+      pinLockedUntil: '',
+      updatedAt: nowIso,
+    };
+    await setFirestoreDoc(projectId, accessToken, `wallets/${studentId}`, initial);
+    return initial;
+  };
+
+  const verifyWalletPin = async (wallet, studentId, rawPin) => {
+    if (!wallet.pinHash || !wallet.pinSalt) {
+      return { ok: false, status: 400, error: 'PIN Dompet belum diatur. Buat PIN 6 digit terlebih dahulu.' };
+    }
+    if (wallet.pinLockedUntil && wallet.pinLockedUntil > nowIso) {
+      return {
+        ok: false,
+        status: 429,
+        error: 'PIN terkunci sementara (5× salah). Coba lagi dalam 15 menit.',
+      };
+    }
+    const cleanPin = String(rawPin || '').trim();
+    if (!/^\d{6}$/.test(cleanPin)) {
+      return { ok: false, status: 400, error: 'PIN harus berupa 6 digit angka.' };
+    }
+    const candidateHash = await hashWalletPin(cleanPin, wallet.pinSalt);
+    if (candidateHash !== wallet.pinHash) {
+      const fails = Number(wallet.pinFailedAttempts || 0) + 1;
+      const lockedUntil = fails >= 5 ? new Date(Date.now() + 15 * 60 * 1000).toISOString() : '';
+      await patchFirestoreDoc(
+        accessToken,
+        `projects/${projectId}/databases/(default)/documents/wallets/${studentId}`,
+        { pinFailedAttempts: fails, pinLockedUntil: lockedUntil, updatedAt: nowIso }
+      );
+      return {
+        ok: false,
+        status: 403,
+        error:
+          fails >= 5
+            ? 'PIN salah 5×. Dompet dikunci selama 15 menit untuk keamanan.'
+            : `PIN salah (${fails}/5).`,
+      };
+    }
+    if (Number(wallet.pinFailedAttempts || 0) > 0 || wallet.pinLockedUntil) {
+      await patchFirestoreDoc(
+        accessToken,
+        `projects/${projectId}/databases/(default)/documents/wallets/${studentId}`,
+        { pinFailedAttempts: 0, pinLockedUntil: '', updatedAt: nowIso }
+      );
+    }
+    return { ok: true };
+  };
+
+  // 1. Accept Closed-Loop ToS (Parent only)
+  if (pathname === '/wallet/accept-tos') {
+    if (actor.role !== 'parent') {
+      return jsonResp({ error: 'Dompet Saldo Titipan hanya tersedia untuk Wali Santri.' }, 403, corsHeaders);
+    }
+    const studentId = actor.username;
+    await ensureWalletDoc(studentId);
+    await patchFirestoreDoc(
+      accessToken,
+      `projects/${projectId}/databases/(default)/documents/wallets/${studentId}`,
+      {
+        tosAccepted: true,
+        tosVersion: '1.0-closed-loop-id',
+        tosAcceptedAt: nowIso,
+        updatedAt: nowIso,
+      }
+    );
+    return jsonResp({ ok: true }, 200, corsHeaders);
+  }
+
+  // 2. Set or Update 6-Digit Transaction PIN (Parent only)
+  if (pathname === '/wallet/set-pin') {
+    if (actor.role !== 'parent') {
+      return jsonResp({ error: 'Hanya Wali Santri yang dapat mengatur PIN dompet.' }, 403, corsHeaders);
+    }
+    const studentId = actor.username;
+    const newPin = String(body.pin || '').trim();
+    const oldPin = String(body.oldPin || '').trim();
+    if (!/^\d{6}$/.test(newPin)) {
+      return jsonResp({ error: 'PIN baru harus 6 digit angka.' }, 400, corsHeaders);
+    }
+    const wallet = await ensureWalletDoc(studentId);
+    if (wallet.pinHash) {
+      const check = await verifyWalletPin(wallet, studentId, oldPin);
+      if (!check.ok) return jsonResp({ error: check.error }, check.status, corsHeaders);
+    }
+    const salt = generateSalt();
+    const pinHash = await hashWalletPin(newPin, salt);
+    await patchFirestoreDoc(
+      accessToken,
+      `projects/${projectId}/databases/(default)/documents/wallets/${studentId}`,
+      {
+        pinHash,
+        pinSalt: salt,
+        pinFailedAttempts: 0,
+        pinLockedUntil: '',
+        updatedAt: nowIso,
+      }
+    );
+    return jsonResp({ ok: true }, 200, corsHeaders);
+  }
+
+  // 3. Submit Manual Top-Up Request (Parent only)
+  if (pathname === '/wallet/topup-request') {
+    if (actor.role !== 'parent') {
+      return jsonResp({ error: 'Hanya Wali Santri yang dapat mengajukan isi saldo.' }, 403, corsHeaders);
+    }
+    const studentId = actor.username;
+    const amount = Math.round(Number(body.amount || 0));
+    const method = String(body.method || 'TRANSFER_BANK').trim();
+    const proofUrl = String(body.proofUrl || '').trim();
+    const notes = String(body.notes || '').trim().slice(0, 200);
+
+    if (amount < 10000 || amount > 5000000) {
+      return jsonResp(
+        { error: 'Nominal isi saldo harus antara Rp 10.000 hingga Rp 5.000.000.' },
+        400,
+        corsHeaders
+      );
+    }
+    if (!proofUrl) {
+      return jsonResp({ error: 'Wajib mengunggah foto bukti transfer.' }, 400, corsHeaders);
+    }
+
+    const wallet = await ensureWalletDoc(studentId);
+    if (!wallet.tosAccepted) {
+      return jsonResp({ error: 'Harap setujui Syarat & Ketentuan Dompet terlebih dahulu.' }, 400, corsHeaders);
+    }
+
+    const reqId = `topup_${Date.now()}_${Math.floor(1000 + Math.random() * 9000)}`;
+    await setFirestoreDoc(projectId, accessToken, `wallet_topup_requests/${reqId}`, {
+      id: reqId,
+      studentId,
+      studentName: wallet.studentName || studentId,
+      className: wallet.className || '',
+      amount,
+      method,
+      proofUrl,
+      notes,
+      status: 'PENDING',
+      createdAt: nowIso,
+      reviewedAt: '',
+      reviewedBy: '',
+      rejectReason: '',
+    });
+    return jsonResp({ ok: true, id: reqId }, 200, corsHeaders);
+  }
+
+  // 4. Approve / Reject Top-Up Request (Admin only)
+  if (pathname === '/wallet/topup-review') {
+    if (actor.role !== 'admin') {
+      return jsonResp({ error: 'Hanya Admin/Bendahara yang dapat memverifikasi isi saldo.' }, 403, corsHeaders);
+    }
+    const requestId = String(body.requestId || '').trim();
+    const action = String(body.action || '').toUpperCase();
+    const rejectReason = String(body.rejectReason || '').trim().slice(0, 200);
+
+    if (!requestId || (action !== 'APPROVE' && action !== 'REJECT')) {
+      return jsonResp({ error: 'Parameter verifikasi tidak valid.' }, 400, corsHeaders);
+    }
+
+    const reqDoc = await getFirestoreDoc(projectId, accessToken, `wallet_topup_requests/${requestId}`);
+    if (!reqDoc) {
+      return jsonResp({ error: 'Permintaan top-up tidak ditemukan.' }, 404, corsHeaders);
+    }
+    if (reqDoc.status !== 'PENDING') {
+      return jsonResp({ error: `Permintaan ini sudah berstatus ${reqDoc.status}.` }, 409, corsHeaders);
+    }
+
+    if (action === 'REJECT') {
+      await patchFirestoreDoc(
+        accessToken,
+        `projects/${projectId}/databases/(default)/documents/wallet_topup_requests/${requestId}`,
+        {
+          status: 'REJECTED',
+          reviewedAt: nowIso,
+          reviewedBy: actor.username,
+          rejectReason: rejectReason || 'Bukti transfer tidak valid / belum masuk.',
+        }
+      );
+      return jsonResp({ ok: true, status: 'REJECTED' }, 200, corsHeaders);
+    }
+
+    // APPROVE: idempotent credit to wallet + immutable ledger + audit log
+    const studentId = String(reqDoc.studentId);
+    const amount = Math.round(Number(reqDoc.amount || 0));
+    const wallet = await ensureWalletDoc(studentId);
+    const balanceBefore = Math.round(Number(wallet.balance || 0));
+    const balanceAfter = balanceBefore + amount;
+    const txId = `wtx_topup_${requestId}`;
+
+    // Idempotency guard: if ledger entry already exists, do not double-credit
+    const existingLedger = await getFirestoreDoc(projectId, accessToken, `wallet_ledger/${txId}`);
+    if (existingLedger) {
+      return jsonResp({ ok: true, status: 'APPROVED', balanceAfter }, 200, corsHeaders);
+    }
+
+    await patchFirestoreDoc(
+      accessToken,
+      `projects/${projectId}/databases/(default)/documents/wallet_topup_requests/${requestId}`,
+      { status: 'APPROVED', reviewedAt: nowIso, reviewedBy: actor.username }
+    );
+    await patchFirestoreDoc(
+      accessToken,
+      `projects/${projectId}/databases/(default)/documents/wallets/${studentId}`,
+      { balance: balanceAfter, updatedAt: nowIso }
+    );
+    await setFirestoreDoc(projectId, accessToken, `wallet_ledger/${txId}`, {
+      id: txId,
+      studentId,
+      studentName: wallet.studentName || studentId,
+      className: wallet.className || '',
+      type: 'TOPUP',
+      direction: 'CREDIT',
+      amount,
+      balanceBefore,
+      balanceAfter,
+      title: `Isi Saldo Titipan (${reqDoc.method || 'Transfer'})`,
+      referenceId: requestId,
+      actorId: actor.username,
+      createdAt: nowIso,
+    });
+    await setFirestoreDoc(projectId, accessToken, `audit_logs/log_${Date.now()}_wtopup`, {
+      action: 'WALLET_TOPUP_APPROVED',
+      user: `${actor.displayName} (Admin)`,
+      details: `Menyetujui isi saldo Rp ${amount.toLocaleString('id-ID')} untuk ${wallet.studentName} (${studentId})`,
+      timestamp: nowIso,
+    });
+
+    return jsonResp({ ok: true, status: 'APPROVED', balanceAfter }, 200, corsHeaders);
+  }
+
+  // 5. Pay Existing Bill (SPP / Custom) Using Wallet Balance (Parent + PIN)
+  if (pathname === '/wallet/pay-bill') {
+    if (actor.role !== 'parent') {
+      return jsonResp({ error: 'Hanya Wali Santri yang dapat membayar tagihan dari dompet.' }, 403, corsHeaders);
+    }
+    const studentId = actor.username;
+    const billId = String(body.billId || '').trim();
+    const idempotencyKey = String(body.idempotencyKey || billId).replace(/[^a-zA-Z0-9_-]/g, '');
+    if (!billId) return jsonResp({ error: 'ID tagihan tidak valid.' }, 400, corsHeaders);
+
+    const txId = `wtx_bill_${idempotencyKey}`;
+    const existingLedger = await getFirestoreDoc(projectId, accessToken, `wallet_ledger/${txId}`);
+    if (existingLedger) {
+      return jsonResp({ ok: true, alreadyProcessed: true, balanceAfter: existingLedger.balanceAfter }, 200, corsHeaders);
+    }
+
+    const wallet = await ensureWalletDoc(studentId);
+    if (!wallet.tosAccepted) {
+      return jsonResp({ error: 'Harap setujui Syarat & Ketentuan Dompet terlebih dahulu.' }, 400, corsHeaders);
+    }
+    const pinCheck = await verifyWalletPin(wallet, studentId, body.pin);
+    if (!pinCheck.ok) return jsonResp({ error: pinCheck.error }, pinCheck.status, corsHeaders);
+
+    const billDoc = await getFirestoreDoc(projectId, accessToken, `payments/${billId}`);
+    if (!billDoc) return jsonResp({ error: 'Tagihan tidak ditemukan.' }, 404, corsHeaders);
+    if (String(billDoc.studentId) !== studentId) {
+      return jsonResp({ error: 'Tagihan ini bukan milik akun santri Anda.' }, 403, corsHeaders);
+    }
+    if (billDoc.status === 'LUNAS') {
+      return jsonResp({ error: 'Tagihan ini sudah berstatus LUNAS.' }, 409, corsHeaders);
+    }
+
+    const amount = Math.round(Number(billDoc.amount || 0));
+    const balanceBefore = Math.round(Number(wallet.balance || 0));
+    if (amount <= 0 || balanceBefore < amount) {
+      return jsonResp({ error: 'Saldo Titipan TPQ tidak mencukupi. Silakan isi saldo terlebih dahulu.' }, 400, corsHeaders);
+    }
+
+    const balanceAfter = balanceBefore - amount;
+    await patchFirestoreDoc(
+      accessToken,
+      `projects/${projectId}/databases/(default)/documents/wallets/${studentId}`,
+      { balance: balanceAfter, updatedAt: nowIso }
+    );
+    await patchFirestoreDoc(
+      accessToken,
+      `projects/${projectId}/databases/(default)/documents/payments/${billId}`,
+      {
+        status: 'LUNAS',
+        paymentDate: todayWib,
+        paymentMethod: 'SALDO_TPQ',
+        verifiedAt: nowIso,
+      }
+    );
+    await setFirestoreDoc(projectId, accessToken, `wallet_ledger/${txId}`, {
+      id: txId,
+      studentId,
+      studentName: wallet.studentName || studentId,
+      className: wallet.className || '',
+      type: 'PAY_TAGIHAN',
+      direction: 'DEBIT',
+      amount,
+      balanceBefore,
+      balanceAfter,
+      title: `Bayar ${billDoc.title || 'Tagihan TPQ'}`,
+      referenceId: billId,
+      actorId: studentId,
+      createdAt: nowIso,
+    });
+    const cashId = `cash_wallet_${billId}`;
+    await setFirestoreDoc(projectId, accessToken, `cash_transactions/${cashId}`, {
+      type: 'MASUK',
+      category: billDoc.type === 'SPP' ? 'SPP' : 'INFAQ',
+      amount,
+      description: `Pembayaran ${billDoc.title || 'Tagihan'} a/n ${wallet.studentName} (via Saldo TPQ)`,
+      date: todayWib,
+      createdBy: `Saldo TPQ (${studentId})`,
+      createdAt: nowIso,
+    });
+
+    return jsonResp({ ok: true, balanceAfter, txId }, 200, corsHeaders);
+  }
+
+  // 6. Pay Voluntary Kas / Infaq TPQ Using Wallet Balance (Parent + PIN)
+  if (pathname === '/wallet/pay-kas') {
+    if (actor.role !== 'parent') {
+      return jsonResp({ error: 'Hanya Wali Santri yang dapat menyetor Kas/Infaq dari dompet.' }, 403, corsHeaders);
+    }
+    const studentId = actor.username;
+    const amount = Math.round(Number(body.amount || 0));
+    const title = String(body.title || 'Kas / Infaq TPQ Nurul Karomah').trim().slice(0, 120);
+    const idempotencyKey = String(body.idempotencyKey || `kas_${Date.now()}`).replace(/[^a-zA-Z0-9_-]/g, '');
+
+    if (amount < 1000 || amount > 5000000) {
+      return jsonResp({ error: 'Nominal kas/infaq minimal Rp 1.000 dan maksimal Rp 5.000.000.' }, 400, corsHeaders);
+    }
+
+    const txId = `wtx_kas_${idempotencyKey}`;
+    const existingLedger = await getFirestoreDoc(projectId, accessToken, `wallet_ledger/${txId}`);
+    if (existingLedger) {
+      return jsonResp({ ok: true, alreadyProcessed: true, balanceAfter: existingLedger.balanceAfter }, 200, corsHeaders);
+    }
+
+    const wallet = await ensureWalletDoc(studentId);
+    if (!wallet.tosAccepted) {
+      return jsonResp({ error: 'Harap setujui Syarat & Ketentuan Dompet terlebih dahulu.' }, 400, corsHeaders);
+    }
+    const pinCheck = await verifyWalletPin(wallet, studentId, body.pin);
+    if (!pinCheck.ok) return jsonResp({ error: pinCheck.error }, pinCheck.status, corsHeaders);
+
+    const balanceBefore = Math.round(Number(wallet.balance || 0));
+    if (balanceBefore < amount) {
+      return jsonResp({ error: 'Saldo Titipan TPQ tidak mencukupi.' }, 400, corsHeaders);
+    }
+
+    const balanceAfter = balanceBefore - amount;
+    await patchFirestoreDoc(
+      accessToken,
+      `projects/${projectId}/databases/(default)/documents/wallets/${studentId}`,
+      { balance: balanceAfter, updatedAt: nowIso }
+    );
+    await setFirestoreDoc(projectId, accessToken, `wallet_ledger/${txId}`, {
+      id: txId,
+      studentId,
+      studentName: wallet.studentName || studentId,
+      className: wallet.className || '',
+      type: 'PAY_KAS',
+      direction: 'DEBIT',
+      amount,
+      balanceBefore,
+      balanceAfter,
+      title,
+      referenceId: txId,
+      actorId: studentId,
+      createdAt: nowIso,
+    });
+    await setFirestoreDoc(projectId, accessToken, `cash_transactions/cash_${txId}`, {
+      type: 'MASUK',
+      category: 'INFAQ',
+      amount,
+      description: `${title} a/n ${wallet.studentName} (via Saldo TPQ)`,
+      date: todayWib,
+      createdBy: `Saldo TPQ (${studentId})`,
+      createdAt: nowIso,
+    });
+
+    return jsonResp({ ok: true, balanceAfter, txId }, 200, corsHeaders);
+  }
+
+  // 7. Manual Refund (Admin/Bendahara only, e.g. when a student leaves TPQ)
+  if (pathname === '/wallet/refund-manual') {
+    if (actor.role !== 'admin') {
+      return jsonResp({ error: 'Hanya Admin/Bendahara yang dapat memproses pengembalian dana manual.' }, 403, corsHeaders);
+    }
+    const studentId = String(body.studentId || '').trim();
+    const amount = Math.round(Number(body.amount || 0));
+    const reason = String(body.reason || 'Pengembalian saldo titipan manual oleh Bendahara').trim().slice(0, 200);
+    if (!studentId || amount <= 0) {
+      return jsonResp({ error: 'Data refund tidak valid.' }, 400, corsHeaders);
+    }
+
+    const wallet = await ensureWalletDoc(studentId);
+    const balanceBefore = Math.round(Number(wallet.balance || 0));
+    if (balanceBefore < amount) {
+      return jsonResp({ error: 'Nominal refund melebihi saldo santri saat ini.' }, 400, corsHeaders);
+    }
+
+    const balanceAfter = balanceBefore - amount;
+    const txId = `wtx_refund_${Date.now()}_${Math.floor(1000 + Math.random() * 9000)}`;
+    await patchFirestoreDoc(
+      accessToken,
+      `projects/${projectId}/databases/(default)/documents/wallets/${studentId}`,
+      { balance: balanceAfter, updatedAt: nowIso }
+    );
+    await setFirestoreDoc(projectId, accessToken, `wallet_ledger/${txId}`, {
+      id: txId,
+      studentId,
+      studentName: wallet.studentName || studentId,
+      className: wallet.className || '',
+      type: 'REFUND_MANUAL',
+      direction: 'DEBIT',
+      amount,
+      balanceBefore,
+      balanceAfter,
+      title: `Pengembalian Dana Manual: ${reason}`,
+      referenceId: txId,
+      actorId: actor.username,
+      createdAt: nowIso,
+    });
+    await setFirestoreDoc(projectId, accessToken, `audit_logs/log_${Date.now()}_wrefund`, {
+      action: 'WALLET_MANUAL_REFUND',
+      user: `${actor.displayName} (Admin)`,
+      details: `Refund manual Rp ${amount.toLocaleString('id-ID')} untuk ${wallet.studentName} (${studentId}) — ${reason}`,
+      timestamp: nowIso,
+    });
+
+    return jsonResp({ ok: true, balanceAfter, txId }, 200, corsHeaders);
+  }
+
+  return jsonResp({ error: 'Endpoint dompet tidak ditemukan.' }, 404, corsHeaders);
 }
 
 async function sendFcmMessages(projectId, accessToken, tokens, title, body, extraData = {}) {
@@ -315,6 +900,11 @@ export default {
           status: 401,
           headers: { ...corsHeaders, 'Content-Type': 'application/json' },
         });
+      }
+
+      // Closed-Loop TPQ Wallet Server-Side API (JWT verified, no client Firestore writes)
+      if (url.pathname.startsWith('/wallet/')) {
+        return await handleWalletRoute(url.pathname, request, env, corsHeaders);
       }
 
       // Server-side Cloudinary upload signature (keeps CLOUDINARY_API_SECRET off client bundle)

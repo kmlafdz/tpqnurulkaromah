@@ -5,6 +5,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { db } from '@/lib/firebase';
 import { downloadJsPdf } from '@/lib/downloadFile';
+import AdminWalletPanel from '@/components/AdminWalletPanel';
 import { sendPushNotification } from '@/lib/pushSender';
 import { 
   collection, 
@@ -116,7 +117,7 @@ export default function PembayaranAdmin() {
   const { userData } = useAuthStore();
   
   // Navigation tabs
-  const [activeMainTab, setActiveMainTab] = useState<'TAGIHAN' | 'REKAP_TUNGGAKAN' | 'BUKU_KAS'>('TAGIHAN');
+  const [activeMainTab, setActiveMainTab] = useState<'TAGIHAN' | 'REKAP_TUNGGAKAN' | 'BUKU_KAS' | 'DOMPET'>('TAGIHAN');
 
   // Core database lists
   const [payments, setPayments] = useState<Payment[]>([]);
@@ -1338,8 +1339,20 @@ export default function PembayaranAdmin() {
           >
             <Coins className="w-4 h-4" /> Buku Kas TPQ ({cashTransactions.length})
           </button>
+
+          <button
+            onClick={() => setActiveMainTab('DOMPET')}
+            className={`flex-1 sm:flex-initial px-4 py-2.5 rounded-xl text-xs font-black transition-all cursor-pointer flex items-center justify-center gap-1.5 ${
+              activeMainTab === 'DOMPET' ? 'bg-[#5A29D6] text-white shadow-md' : 'text-[#2E0B85] hover:bg-[#5A29D6]/10'
+            }`}
+          >
+            <CreditCard className="w-4 h-4" /> Dompet Saldo
+          </button>
         </div>
       </div>
+
+      {/* --- TAB 4: DOMPET SALDO TITIPAN (CLOSED-LOOP WALLET) --- */}
+      {activeMainTab === 'DOMPET' && <AdminWalletPanel />}
 
       {/* --- TAB 1: DAFTAR TAGIHAN --- */}
       {activeMainTab === 'TAGIHAN' && (

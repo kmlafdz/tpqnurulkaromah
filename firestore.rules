@@ -121,6 +121,22 @@ service cloud.firestore {
         && request.resource.data.senderName is string;
     }
 
+    // ── Closed-Loop TPQ Wallet (Client READ-ONLY; all writes via Server Worker) ──
+    match /wallets/{docId} {
+      allow read: if isSignedIn();
+      allow write: if false;
+    }
+
+    match /wallet_ledger/{docId} {
+      allow read: if isSignedIn();
+      allow write: if false;
+    }
+
+    match /wallet_topup_requests/{docId} {
+      allow read: if isSignedIn();
+      allow write: if false;
+    }
+
     // ── Catch-all: Deny unlisted collections by default ─────────────────────
     match /{document=**} {
       allow read, write: if false;

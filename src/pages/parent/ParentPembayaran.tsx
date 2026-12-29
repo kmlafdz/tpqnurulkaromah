@@ -21,6 +21,7 @@ import {
 } from '@/components/VadivamIcons';
 import { jsPDF } from 'jspdf';
 import { downloadJsPdf } from '@/lib/downloadFile';
+import ParentWalletPanel, { PayBillWithWalletModal } from '@/components/ParentWalletPanel';
 
 interface Payment {
   id: string;
@@ -33,7 +34,7 @@ interface Payment {
   dueDate: string;
   status: 'BELUM_BAYAR' | 'KONFIRMASI' | 'LUNAS';
   paymentDate: string | null;
-  paymentMethod: 'CASH' | 'TRANSFER' | null;
+  paymentMethod: 'CASH' | 'TRANSFER' | 'SALDO_TPQ' | null;
   proofUrl: string | null;
   notes: string;
   createdAt: string;
@@ -72,6 +73,9 @@ export default function ParentPembayaran() {
   const [payments, setPayments] = useState<Payment[]>([]);
   const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState<'TAGIHAN' | 'RIWAYAT'>('TAGIHAN');
+  const [walletBalance, setWalletBalance] = useState(0);
+  const [walletReady, setWalletReady] = useState(false);
+  const [billToPayWithWallet, setBillToPayWithWallet] = useState<Payment | null>(null);
 
   // Listen to payments for this student
   useEffect(() => {
@@ -239,6 +243,14 @@ export default function ParentPembayaran() {
       </div>
 
       <div className="px-4 md:px-8 -mt-8 pb-10 space-y-4 max-w-5xl mx-auto">
+        {/* Dompet Saldo Titipan TPQ (Closed-Loop) */}
+        <ParentWalletPanel
+          onWalletBalanceChange={(bal, ready) => {
+            setWalletBalance(bal);
+            setWalletReady(ready);
+          }}
+        />
+
         {/* Tabs */}
         <div className="bg-white rounded-2xl p-1.5 shadow-sm border border-gray-100 grid grid-cols-2 gap-1.5">
           <button
@@ -301,15 +313,33 @@ export default function ParentPembayaran() {
                       </div>
                     </div>
 
-                    <div className="pt-4 border-t border-gray-100/50 mt-4 flex items-center justify-between">
+                    <div className="pt-4 border-t border-gray-100/50 mt-4 flex flex-wrap items-center justify-between gap-2">
                       {bill.status === 'KONFIRMASI' ? (
                         <span className="inline-flex items-center gap-1 px-3 py-1 rounded-full text-xs font-bold bg-amber-50 text-amber-700 border border-amber-100 animate-pulse">
                           Menunggu Verifikasi Admin
                         </span>
                       ) : (
-                        <span className="inline-flex items-center gap-1 px-3 py-1 rounded-full text-xs font-bold bg-rose-50 text-rose-700 border border-rose-100">
-                          Belum Lunas
-                        </span>
+                        <>
+                          <span className="inline-flex items-center gap-1 px-3 py-1 rounded-full text-xs font-bold bg-rose-50 text-rose-700 border border-rose-100">
+                            Belum Lunas
+                          </span>
+                          <button
+                            type="button"
+                            disabled={!walletReady || walletBalance < bill.amount}
+                            onClick={() => setBillToPayWithWallet(bill)}
+                            title={
+                              !walletReady
+                                ? 'Setujui Syarat & buat PIN Dompet TPQ terlebih dahulu'
+                                : walletBalance < bill.amount
+                                ? 'Saldo Titipan TPQ belum mencukupi'
+                                : 'Bayar tagihan ini memakai Saldo Titipan TPQ'
+                            }
+                            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-extrabold bg-[#5A29D6] hover:bg-[#4C1D95] text-white shadow-sm disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer transition-all active:scale-95"
+                          >
+                            <CreditCard className="w-3.5 h-3.5" />
+                            Bayar Pakai Saldo
+                          </button>
+                        </>
                       )}
                     </div>
 
@@ -336,10 +366,10 @@ export default function ParentPembayaran() {
                     </div>
                     <p className="font-extrabold text-sm flex items-center gap-1.5">
                       <AlertTriangle className="w-5 h-5 text-amber-600" />
-                      Pembayaran Tunai (Cash)
+                      Metode Pembayaran Resmi
                     </p>
                     <p className="text-xs leading-relaxed font-semibold">
-                      Harap dicatat bahwa iuran wajib SPP bulanan, Infaq, dan pembayaran lainnya hanya dilayani secara langsung (tunai/cash) melalui petugas administrasi di kantor TPQ Nurul Karomah.
+                      Pembayaran iuran SPP, tagihan custom, dan kas/infaq dapat dilakukan langsung menggunakan <strong>Saldo Titipan TPQ (Closed-Loop)</strong> dengan PIN 6-digit, atau secara tunai (cash) melalui petugas administrasi di kantor TPQ Nurul Karomah.
                     </p>
                   </div>
 
@@ -472,6 +502,21 @@ export default function ParentPembayaran() {
         </div>
       )}
       </div>
+
+      {/* Modal Bayar Tagihan via Saldo Titipan TPQ */}
+      <PayBillWithWalletModal
+        bill={
+          billToPayWithWallet
+            ? {
+                id: billToPayWithWallet.id,
+                title: billToPayWithWallet.title,
+                amount: billToPayWithWallet.amount,
+              }
+            : null
+        }
+        walletBalance={walletBalance}
+        onClose={() => setBillToPayWithWallet(null)}
+      />
     </div>
   );
 }
