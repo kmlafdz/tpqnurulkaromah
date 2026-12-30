@@ -134,18 +134,30 @@ export default function IDCard({ id, name, role, subText, photoUrl }: IDCardProp
 
     setDownloadingPdf(true);
     try {
+      const applyPdfTextBaselineFix = (clonedDoc: Document) => {
+        clonedDoc.querySelectorAll<HTMLElement>('[data-pdf-lift]').forEach((el) => {
+          const lift = el.getAttribute('data-pdf-lift');
+          if (lift) {
+            el.style.position = 'relative';
+            el.style.top = `${lift}px`;
+          }
+        });
+      };
+
       const [frontCanvas, backCanvas] = await Promise.all([
         html2canvas(frontCaptureRef.current, {
           scale: 3,
           useCORS: true,
           backgroundColor: '#FFFFFF',
           logging: false,
+          onclone: applyPdfTextBaselineFix,
         }),
         html2canvas(backCaptureRef.current, {
           scale: 3,
           useCORS: true,
           backgroundColor: '#FFFFFF',
           logging: false,
+          onclone: applyPdfTextBaselineFix,
         }),
       ]);
 
@@ -419,26 +431,34 @@ export default function IDCard({ id, name, role, subText, photoUrl }: IDCardProp
         }}
       >
         <div>
-          <span
-            style={{
-              display: 'inline-block',
-              padding: '4px 14px',
-              borderRadius: '999px',
-              backgroundColor: '#F5F3FF',
-              color: '#6D28D9',
-              border: '1px solid #DDD6FE',
-              fontSize: '10px',
-              fontWeight: 700,
-              letterSpacing: '0.12em',
-              textTransform: 'uppercase',
-              marginBottom: '8px',
-            }}
-          >
-            {isTeacher ? 'GURU PENGAJAR' : 'SANTRI AKTIF'}
-          </span>
+          <div style={{ marginBottom: '10px', display: 'flex', justifyContent: 'center' }}>
+            <span
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                height: '24px',
+                padding: '0 16px',
+                borderRadius: '999px',
+                backgroundColor: '#F5F3FF',
+                color: '#6D28D9',
+                border: '1px solid #DDD6FE',
+                fontSize: '10.5px',
+                fontWeight: 700,
+                letterSpacing: '0.06em',
+                textTransform: 'uppercase',
+                lineHeight: 1,
+              }}
+            >
+              <span data-pdf-lift="-4" style={{ display: 'inline-block', lineHeight: 1 }}>
+                {isTeacher ? 'Pengajar' : 'Santri'}
+              </span>
+            </span>
+          </div>
           <h2
+            data-pdf-lift="-2"
             style={{
-              fontSize: '19px',
+              fontSize: '18.5px',
               fontWeight: 800,
               color: '#2E1065',
               lineHeight: 1.25,
@@ -456,7 +476,7 @@ export default function IDCard({ id, name, role, subText, photoUrl }: IDCardProp
             backgroundColor: 'rgba(255, 255, 255, 0.96)',
             border: '1px solid #DDD6FE',
             borderRadius: '12px',
-            padding: '12px 14px',
+            padding: '10px 14px',
             textAlign: 'left',
             boxShadow: '0 2px 8px rgba(109, 40, 217, 0.05)',
           }}
@@ -467,15 +487,16 @@ export default function IDCard({ id, name, role, subText, photoUrl }: IDCardProp
               justifyContent: 'space-between',
               alignItems: 'center',
               fontSize: '11.5px',
-              paddingBottom: '8px',
-              borderBottom: '1px solid #DDD6FE',
+              lineHeight: 1.2,
+              paddingBottom: '9px',
+              borderBottom: '1px solid #EDE9FE',
               gap: '8px',
             }}
           >
-            <span style={{ color: '#5B5370', fontWeight: 500 }}>
+            <span data-pdf-lift="-3" style={{ color: '#5B5370', fontWeight: 500 }}>
               {isTeacher ? 'ID Pengajar' : 'NIS Santri'}
             </span>
-            <span style={{ color: '#2E1065', fontWeight: 700, fontFamily: 'monospace' }}>
+            <span data-pdf-lift="-3" style={{ color: '#2E1065', fontWeight: 700, fontFamily: 'monospace' }}>
               {id}
             </span>
           </div>
@@ -486,14 +507,16 @@ export default function IDCard({ id, name, role, subText, photoUrl }: IDCardProp
               justifyContent: 'space-between',
               alignItems: 'center',
               fontSize: '11.5px',
-              paddingTop: '8px',
+              lineHeight: 1.2,
+              paddingTop: '9px',
               gap: '8px',
             }}
           >
-            <span style={{ color: '#5B5370', fontWeight: 500 }}>
+            <span data-pdf-lift="-3" style={{ color: '#5B5370', fontWeight: 500 }}>
               {isTeacher ? 'Bidang / Kelas' : 'Kelas'}
             </span>
             <span
+              data-pdf-lift="-3"
               style={{
                 color: '#6D28D9',
                 fontWeight: 600,
@@ -511,43 +534,21 @@ export default function IDCard({ id, name, role, subText, photoUrl }: IDCardProp
         style={{
           background: 'linear-gradient(90deg, #3B0764 0%, #6D28D9 60%, #7C3AED 100%)',
           color: '#EDE9FE',
-          padding: '10px 20px',
+          height: '34px',
+          padding: '0 20px',
           display: 'flex',
-          justifyContent: 'space-between',
+          justifyContent: 'center',
           alignItems: 'center',
           fontSize: '9.5px',
           fontWeight: 600,
-          letterSpacing: '0.08em',
+          letterSpacing: '0.06em',
           textTransform: 'uppercase',
+          lineHeight: 1,
         }}
       >
-        <span>Kartu Identitas Resmi</span>
-        <div style={{ display: 'flex', gap: '4px', alignItems: 'center' }}>
-          <span
-            style={{
-              width: '6px',
-              height: '6px',
-              borderRadius: '999px',
-              backgroundColor: 'rgba(255, 255, 255, 0.65)',
-            }}
-          />
-          <span
-            style={{
-              width: '6px',
-              height: '6px',
-              borderRadius: '999px',
-              backgroundColor: 'rgba(255, 255, 255, 0.65)',
-            }}
-          />
-          <span
-            style={{
-              width: '16px',
-              height: '6px',
-              borderRadius: '999px',
-              backgroundColor: '#FFFFFF',
-            }}
-          />
-        </div>
+        <span data-pdf-lift="-4" style={{ display: 'inline-block', lineHeight: 1 }}>
+          Kartu Identitas Resmi
+        </span>
       </div>
     </div>
   );
@@ -563,24 +564,26 @@ export default function IDCard({ id, name, role, subText, photoUrl }: IDCardProp
           backgroundSize: '44px 44px, 100% 100%',
           color: '#FFFFFF',
           textAlign: 'center',
-          padding: '20px 20px 24px',
+          padding: '18px 20px 22px',
           borderBottomLeftRadius: '50% 18px',
           borderBottomRightRadius: '50% 18px',
         }}
       >
         <div
+          data-pdf-lift="-2"
           style={{
             fontSize: '12px',
             fontWeight: 800,
-            letterSpacing: '0.14em',
+            letterSpacing: '0.08em',
             textTransform: 'uppercase',
             lineHeight: 1.2,
             color: '#FFFFFF',
           }}
         >
-          {isTeacher ? 'KARTU IDENTITAS GURU' : 'KARTU IDENTITAS SANTRI'}
+          {isTeacher ? 'KARTU IDENTITAS PENGAJAR' : 'KARTU IDENTITAS SANTRI'}
         </div>
         <div
+          data-pdf-lift="-2"
           style={{
             fontSize: '10px',
             fontWeight: 500,
@@ -607,51 +610,69 @@ export default function IDCard({ id, name, role, subText, photoUrl }: IDCardProp
         <div>
           <div
             style={{
-              fontSize: '11px',
+              fontSize: '10.5px',
               fontWeight: 700,
               textTransform: 'uppercase',
-              letterSpacing: '0.06em',
+              letterSpacing: '0.05em',
               color: '#6D28D9',
               display: 'flex',
               alignItems: 'center',
-              gap: '6px',
-              marginBottom: '8px',
+              gap: '7px',
+              marginBottom: '10px',
+              lineHeight: 1,
             }}
           >
             <span
               style={{
-                width: '5px',
-                height: '14px',
+                width: '4px',
+                height: '13px',
                 borderRadius: '999px',
                 background: 'linear-gradient(180deg, #3B0764, #7C3AED)',
                 display: 'inline-block',
+                flexShrink: 0,
               }}
             />
-            Ketentuan Penggunaan
+            <span data-pdf-lift="-3" style={{ display: 'inline-block', lineHeight: 1 }}>
+              Ketentuan Penggunaan
+            </span>
           </div>
-          <ol
+          <div
             style={{
               fontSize: '10.5px',
-              color: '#5B5370',
-              lineHeight: 1.55,
-              paddingLeft: '16px',
-              margin: 0,
+              color: '#4B445C',
+              lineHeight: 1.48,
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '5px',
             }}
           >
-            <li style={{ marginBottom: '5px' }}>
-              Kartu ini adalah identitas resmi {isTeacher ? 'pengajar' : 'santri'}{' '}
-              <strong style={{ color: '#2E1065' }}>TPQ Nurul Karomah</strong>.
-            </li>
-            <li style={{ marginBottom: '5px' }}>
-              Wajib dibawa/dipakai selama kegiatan belajar mengajar berlangsung.
-            </li>
-            <li style={{ marginBottom: '5px' }}>
-              Kartu tidak dapat dipindahtangankan kepada pihak lain.
-            </li>
-            <li>
-              Apabila menemukan kartu ini, mohon mengembalikan ke sekretariat TPQ.
-            </li>
-          </ol>
+            {[
+              <>
+                Kartu ini adalah identitas resmi {isTeacher ? 'pengajar' : 'santri'}{' '}
+                <strong style={{ color: '#2E1065' }}>TPQ Nurul Karomah</strong>.
+              </>,
+              'Wajib dibawa/dipakai selama kegiatan belajar mengajar berlangsung.',
+              'Kartu tidak dapat dipindahtangankan kepada pihak lain.',
+              'Apabila menemukan kartu ini, mohon mengembalikan ke sekretariat TPQ.',
+            ].map((item, idx) => (
+              <div key={idx} style={{ display: 'flex', alignItems: 'flex-start', gap: '6px' }}>
+                <span
+                  data-pdf-lift="-2"
+                  style={{
+                    width: '13px',
+                    flexShrink: 0,
+                    fontWeight: 700,
+                    color: '#6D28D9',
+                  }}
+                >
+                  {idx + 1}.
+                </span>
+                <span data-pdf-lift="-2" style={{ flex: 1 }}>
+                  {item}
+                </span>
+              </div>
+            ))}
+          </div>
         </div>
 
         {/* Sekretariat */}
@@ -662,24 +683,27 @@ export default function IDCard({ id, name, role, subText, photoUrl }: IDCardProp
             borderRadius: '12px',
             padding: '10px 12px',
             fontSize: '10.5px',
-            color: '#5B5370',
+            color: '#4B445C',
             lineHeight: 1.45,
           }}
         >
           <div
+            data-pdf-lift="-2"
             style={{
               fontSize: '10px',
               fontWeight: 700,
               textTransform: 'uppercase',
-              letterSpacing: '0.06em',
+              letterSpacing: '0.05em',
               color: '#6D28D9',
               marginBottom: '3px',
             }}
           >
             Sekretariat TPQ Nurul Karomah
           </div>
-          <p style={{ margin: 0 }}>{meta.address}</p>
-          <p style={{ margin: '2px 0 0' }}>
+          <p data-pdf-lift="-2" style={{ margin: 0 }}>
+            {meta.address}
+          </p>
+          <p data-pdf-lift="-2" style={{ margin: '2px 0 0' }}>
             Kontak: <strong style={{ color: '#2E1065' }}>{meta.whatsapp}</strong>
           </p>
         </div>

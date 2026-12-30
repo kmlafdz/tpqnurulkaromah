@@ -3,8 +3,10 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { Plus, Search, Edit, Trash, KeyRound, CheckCircle, XCircle, IdCard, X, Save } from '@/components/VadivamIcons';
+import { Plus, Search, Edit, Trash, KeyRound, CheckCircle, XCircle, IdCard, X, Save, Camera, Loader2 } from '@/components/VadivamIcons';
 import IDCard from '@/components/IDCard';
+import ModalPortal from '@/components/ModalPortal';
+import { uploadFileToCloudinary } from '@/lib/cloudinaryUpload';
 import { db } from '@/lib/firebase';
 import { collection, onSnapshot, doc, setDoc, deleteDoc, updateDoc, runTransaction, addDoc, getDoc } from 'firebase/firestore';
 import { useAlertConfirm } from '@/components/AlertConfirm';
@@ -26,12 +28,14 @@ export default function GuruManagement() {
   const [teachers, setTeachers] = useState<Teacher[]>([]);
   const [search, setSearch] = useState('');
   const [isAdding, setIsAdding] = useState(false);
-  const [newTeacher, setNewTeacher] = useState({ name: '', className: '', gender: '' });
+  const [newTeacher, setNewTeacher] = useState({ name: '', className: '', gender: '', photoUrl: '' });
+  const [uploadingNewPhoto, setUploadingNewPhoto] = useState(false);
   const [selectedForCard, setSelectedForCard] = useState<Teacher | null>(null);
 
   // Edit modal state
   const [editingTeacher, setEditingTeacher] = useState<Teacher | null>(null);
-  const [editForm, setEditForm] = useState({ name: '', className: '', gender: '' });
+  const [editForm, setEditForm] = useState({ name: '', className: '', gender: '', photoUrl: '' });
+  const [uploadingEditPhoto, setUploadingEditPhoto] = useState(false);
   const [editLoading, setEditLoading] = useState(false);
 
   // Reset password modal state
@@ -106,7 +110,7 @@ export default function GuruManagement() {
         classCode: classLetter,
         isActive: true,
         isFirstLogin: true,
-        photoUrl: '',
+        photoUrl: newTeacher.photoUrl || '',
         gender: newTeacher.gender
       });
 
@@ -133,7 +137,7 @@ export default function GuruManagement() {
         timestamp: new Date().toISOString()
       });
 
-      setNewTeacher({ name: '', className: '', gender: '' });
+      setNewTeacher({ name: '', className: '', gender: '', photoUrl: '' });
       setIsAdding(false);
       await showAlert('Sukses', `Berhasil menambah guru.\nNIP (Username): ${nip}\nPassword Default: 1234`, 'success');
     } catch (error) {
@@ -197,9 +201,44 @@ export default function GuruManagement() {
     }
   };
 
+  const handleUploadTeacherPhoto = async (
+    file: File | undefined,
+    mode: 'edit' | 'add'
+  ) => {
+    if (!file) return;
+    if (!file.type.startsWith('image/')) {
+      await showAlert('Format Tidak Valid', 'Harap pilih file gambar (JPG/PNG/WebP).', 'warning');
+      return;
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      await showAlert('Ukuran Terlalu Besar', 'Ukuran foto maksimal 5 MB.', 'warning');
+      return;
+    }
+    if (mode === 'edit') setUploadingEditPhoto(true);
+    else setUploadingNewPhoto(true);
+    try {
+      const url = await uploadFileToCloudinary(file, 'image');
+      if (mode === 'edit') {
+        setEditForm((prev) => ({ ...prev, photoUrl: url }));
+      } else {
+        setNewTeacher((prev) => ({ ...prev, photoUrl: url }));
+      }
+    } catch (err: any) {
+      await showAlert('Gagal Unggah Foto', err?.message || 'Tidak dapat mengunggah foto guru.', 'error');
+    } finally {
+      if (mode === 'edit') setUploadingEditPhoto(false);
+      else setUploadingNewPhoto(false);
+    }
+  };
+
   const openEdit = (teacher: Teacher) => {
     setEditingTeacher(teacher);
-    setEditForm({ name: teacher.name, className: teacher.className, gender: teacher.gender || '' });
+    setEditForm({
+      name: teacher.name,
+      className: teacher.className,
+      gender: teacher.gender || '',
+      photoUrl: teacher.photoUrl || '',
+    });
   };
 
   const handleEditSave = async () => {
@@ -215,7 +254,8 @@ export default function GuruManagement() {
         name: newName,
         className: newClassName,
         classCode: classLetter,
-        gender: editForm.gender
+        gender: editForm.gender,
+        photoUrl: editForm.photoUrl || '',
       });
 
       // Sync to classes collection
@@ -301,14 +341,60 @@ export default function GuruManagement() {
 
       {/* ─── Modal Edit Guru ─── */}
       {editingTeacher && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl p-6 relative max-w-md w-full shadow-2xl animate-in fade-in zoom-in-95 duration-200">
+        <ModalPortal>
+        <div className="fixed inset-0 z-[100] bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl p-6 relative max-w-md w-full max-h-[90vh] overflow-y-auto shadow-2xl animate-in fade-in zoom-in-95 duration-200">
             <button onClick={() => setEditingTeacher(null)} className="absolute top-4 right-4 p-2 bg-muted hover:bg-muted/80 rounded-full transition-colors cursor-pointer">
               <X className="w-5 h-5 text-muted-foreground" />
             </button>
             <h3 className="text-xl font-extrabold text-[#2E0B85] mb-1">Edit Data Guru</h3>
             <p className="text-sm text-muted-foreground mb-5">NIP: <span className="font-mono font-bold text-[#5A29D6]">{editingTeacher.id}</span></p>
             <div className="space-y-4">
+              {/* Avatar / Foto Guru */}
+              <div className="flex items-center gap-4 p-3 rounded-2xl bg-purple-50/70 border border-purple-100">
+                <div className="w-16 h-16 rounded-full overflow-hidden border-2 border-[#5A29D6]/30 bg-white flex items-center justify-center shrink-0">
+                  {editForm.photoUrl ? (
+                    <img src={editForm.photoUrl} alt={editForm.name} className="w-full h-full object-cover" />
+                  ) : (
+                    <span className="text-lg font-extrabold text-[#5A29D6]">
+                      {(editForm.name || 'G').charAt(0).toUpperCase()}
+                    </span>
+                  )}
+                </div>
+                <div className="flex-1 space-y-1.5">
+                  <p className="text-xs font-bold text-slate-700">Foto Profil / Avatar Guru</p>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#5A29D6] hover:bg-[#4C1D95] text-white text-xs font-bold cursor-pointer transition-colors">
+                      {uploadingEditPhoto ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <Camera className="w-3.5 h-3.5" />
+                      )}
+                      {uploadingEditPhoto ? 'Mengunggah...' : 'Ganti Foto'}
+                      <input
+                        type="file"
+                        accept="image/*"
+                        className="hidden"
+                        disabled={uploadingEditPhoto}
+                        onChange={(e) => {
+                          void handleUploadTeacherPhoto(e.target.files?.[0], 'edit');
+                          e.target.value = '';
+                        }}
+                      />
+                    </label>
+                    {editForm.photoUrl && (
+                      <button
+                        type="button"
+                        onClick={() => setEditForm((prev) => ({ ...prev, photoUrl: '' }))}
+                        className="px-2.5 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-600 text-xs font-bold cursor-pointer"
+                      >
+                        Hapus
+                      </button>
+                    )}
+                  </div>
+                </div>
+              </div>
+
               <div className="space-y-2">
                 <Label>Nama Lengkap</Label>
                 <Input
@@ -347,13 +433,14 @@ export default function GuruManagement() {
               </div>
               <div className="flex gap-3 pt-2">
                 <Button variant="outline" className="flex-1 rounded-xl cursor-pointer" onClick={() => setEditingTeacher(null)}>Batal</Button>
-                <Button className="flex-1 gap-2 bg-[#5A29D6] hover:bg-[#4C1D95] text-white rounded-xl cursor-pointer" onClick={handleEditSave} disabled={editLoading}>
+                <Button className="flex-1 gap-2 bg-[#5A29D6] hover:bg-[#4C1D95] text-white rounded-xl cursor-pointer" onClick={handleEditSave} disabled={editLoading || uploadingEditPhoto}>
                   <Save className="w-4 h-4" /> {editLoading ? 'Menyimpan...' : 'Simpan'}
                 </Button>
               </div>
             </div>
           </div>
         </div>
+        </ModalPortal>
       )}
 
       {/* ─── Modal Reset Password ─── */}
@@ -420,6 +507,44 @@ export default function GuruManagement() {
             </CardHeader>
             <CardContent className="pt-6">
               <form onSubmit={handleAdd} className="space-y-4">
+                {/* Foto Profil Guru (Opsional) */}
+                <div className="flex items-center gap-4 p-3 rounded-2xl bg-purple-50/70 border border-purple-100">
+                  <div className="w-14 h-14 rounded-full overflow-hidden border-2 border-[#5A29D6]/30 bg-white flex items-center justify-center shrink-0">
+                    {newTeacher.photoUrl ? (
+                      <img src={newTeacher.photoUrl} alt="Foto Guru" className="w-full h-full object-cover" />
+                    ) : (
+                      <Camera className="w-5 h-5 text-purple-300" />
+                    )}
+                  </div>
+                  <div className="flex-1 space-y-1">
+                    <p className="text-xs font-bold text-slate-700">Foto Profil Guru (Opsional)</p>
+                    <div className="flex items-center gap-2">
+                      <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#5A29D6] hover:bg-[#4C1D95] text-white text-xs font-bold cursor-pointer">
+                        {uploadingNewPhoto ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Camera className="w-3.5 h-3.5" />}
+                        {uploadingNewPhoto ? 'Mengunggah...' : 'Pilih Foto'}
+                        <input
+                          type="file"
+                          accept="image/*"
+                          className="hidden"
+                          disabled={uploadingNewPhoto}
+                          onChange={(e) => {
+                            void handleUploadTeacherPhoto(e.target.files?.[0], 'add');
+                            e.target.value = '';
+                          }}
+                        />
+                      </label>
+                      {newTeacher.photoUrl && (
+                        <button
+                          type="button"
+                          onClick={() => setNewTeacher((prev) => ({ ...prev, photoUrl: '' }))}
+                          className="px-2.5 py-1.5 rounded-xl bg-rose-50 text-rose-600 text-xs font-bold cursor-pointer"
+                        >
+                          Hapus
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </div>
                 <div className="space-y-2">
                   <Label htmlFor="name">Nama Lengkap</Label>
                   <Input
