@@ -113,6 +113,7 @@ export default function ImageCropper({ imageSrc, onCrop, onCancel }: ImageCroppe
 
   // Touch handlers for mobile devices
   const handleTouchStart = (e: React.TouchEvent) => {
+    e.stopPropagation();
     if (e.touches.length !== 1) return;
     setIsDragging(true);
     dragStart.current = {
@@ -122,6 +123,7 @@ export default function ImageCropper({ imageSrc, onCrop, onCancel }: ImageCroppe
   };
 
   const handleTouchMove = (e: React.TouchEvent) => {
+    e.stopPropagation();
     if (!isDragging || e.touches.length !== 1) return;
     const rawOffset = {
       x: e.touches[0].clientX - dragStart.current.x,
@@ -168,7 +170,7 @@ export default function ImageCropper({ imageSrc, onCrop, onCancel }: ImageCroppe
             onTouchStart={handleTouchStart}
             onTouchMove={handleTouchMove}
             onTouchEnd={handleMouseUp}
-            className="w-[280px] h-[280px] rounded-full overflow-hidden border-4 border-primary/20 relative shadow-inner cursor-move bg-slate-100 flex items-center justify-center select-none"
+            className="w-[280px] h-[280px] rounded-full overflow-hidden border-4 border-primary/20 relative shadow-inner cursor-move bg-slate-100 flex items-center justify-center select-none touch-none"
           >
             <canvas
               ref={canvasRef}

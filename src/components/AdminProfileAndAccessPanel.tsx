@@ -4,6 +4,7 @@ import { db } from '@/lib/firebase';
 import { useAuthStore } from '@/store/authStore';
 import { useAlertConfirm } from '@/components/AlertConfirm';
 import { uploadFileToCloudinary } from '@/lib/cloudinaryUpload';
+import ImageCropper from '@/components/ImageCropper';
 import { invalidateChatAvatarCache } from '@/components/ChatAvatar';
 import {
   ADMIN_FEATURE_DEFS,
@@ -46,6 +47,7 @@ export default function AdminProfileAndAccessPanel({
   // ── 1. Admin Profile (Display Name & Avatar) ────────────────────────────
   const [displayName, setDisplayName] = useState(userData?.displayName || currentUsername);
   const [photoUrl, setPhotoUrl] = useState('');
+  const [cropImageSrc, setCropImageSrc] = useState<string | null>(null);
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
   const [savingProfile, setSavingProfile] = useState(false);
 
@@ -64,16 +66,31 @@ export default function AdminProfileAndAccessPanel({
 
   const handlePhotoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
+    if (!file.type.startsWith('image/')) {
+      await showAlert('Format Tidak Valid', 'Harap pilih file gambar (JPG/PNG/WebP).', 'warning');
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string') {
+        setCropImageSrc(reader.result);
+      }
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const handleCroppedPhoto = async (croppedFile: File) => {
+    setCropImageSrc(null);
     setUploadingPhoto(true);
     try {
-      const url = await uploadFileToCloudinary(file);
+      const url = await uploadFileToCloudinary(croppedFile, 'image');
       setPhotoUrl(url);
     } catch {
       await showAlert('Gagal Upload', 'Tidak dapat mengunggah foto profil admin.', 'error');
     } finally {
       setUploadingPhoto(false);
-      e.target.value = '';
     }
   };
 
@@ -329,6 +346,14 @@ export default function AdminProfileAndAccessPanel({
             )}
           </CardContent>
         </Card>
+      )}
+
+      {cropImageSrc && (
+        <ImageCropper
+          imageSrc={cropImageSrc}
+          onCrop={handleCroppedPhoto}
+          onCancel={() => setCropImageSrc(null)}
+        />
       )}
     </div>
   );

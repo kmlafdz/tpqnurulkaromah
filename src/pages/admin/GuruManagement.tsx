@@ -5,6 +5,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Plus, Search, Edit, Trash, KeyRound, CheckCircle, XCircle, IdCard, X, Save, Camera, Loader2 } from '@/components/VadivamIcons';
 import IDCard from '@/components/IDCard';
+import ImageCropper from '@/components/ImageCropper';
 import ModalPortal from '@/components/ModalPortal';
 import { uploadFileToCloudinary } from '@/lib/cloudinaryUpload';
 import { db } from '@/lib/firebase';
@@ -37,6 +38,7 @@ export default function GuruManagement() {
   const [editForm, setEditForm] = useState({ name: '', className: '', gender: '', photoUrl: '' });
   const [uploadingEditPhoto, setUploadingEditPhoto] = useState(false);
   const [editLoading, setEditLoading] = useState(false);
+  const [cropState, setCropState] = useState<{ src: string; mode: 'edit' | 'add' } | null>(null);
 
   // Reset password modal state
   const [resetTarget, setResetTarget] = useState<Teacher | null>(null);
@@ -201,7 +203,7 @@ export default function GuruManagement() {
     }
   };
 
-  const handleUploadTeacherPhoto = async (
+  const handleSelectTeacherPhoto = async (
     file: File | undefined,
     mode: 'edit' | 'add'
   ) => {
@@ -210,14 +212,26 @@ export default function GuruManagement() {
       await showAlert('Format Tidak Valid', 'Harap pilih file gambar (JPG/PNG/WebP).', 'warning');
       return;
     }
-    if (file.size > 5 * 1024 * 1024) {
-      await showAlert('Ukuran Terlalu Besar', 'Ukuran foto maksimal 5 MB.', 'warning');
+    if (file.size > 10 * 1024 * 1024) {
+      await showAlert('Ukuran Terlalu Besar', 'Ukuran foto maksimal 10 MB.', 'warning');
       return;
     }
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string') {
+        setCropState({ src: reader.result, mode });
+      }
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const handleCroppedTeacherPhoto = async (croppedFile: File) => {
+    const mode = cropState?.mode || 'edit';
+    setCropState(null);
     if (mode === 'edit') setUploadingEditPhoto(true);
     else setUploadingNewPhoto(true);
     try {
-      const url = await uploadFileToCloudinary(file, 'image');
+      const url = await uploadFileToCloudinary(croppedFile, 'image');
       if (mode === 'edit') {
         setEditForm((prev) => ({ ...prev, photoUrl: url }));
       } else {
@@ -319,6 +333,14 @@ export default function GuruManagement() {
     <div className="space-y-6 relative">
 
       {/* ─── Modal ID Card ─── */}
+      {cropState && (
+        <ImageCropper
+          imageSrc={cropState.src}
+          onCrop={handleCroppedTeacherPhoto}
+          onCancel={() => setCropState(null)}
+        />
+      )}
+
       {selectedForCard && (
         <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
           <div className="bg-white rounded-3xl p-6 relative max-w-sm w-full shadow-2xl animate-in fade-in zoom-in-95 duration-200">
@@ -377,7 +399,7 @@ export default function GuruManagement() {
                         className="hidden"
                         disabled={uploadingEditPhoto}
                         onChange={(e) => {
-                          void handleUploadTeacherPhoto(e.target.files?.[0], 'edit');
+                          void handleSelectTeacherPhoto(e.target.files?.[0], 'edit');
                           e.target.value = '';
                         }}
                       />
@@ -528,7 +550,7 @@ export default function GuruManagement() {
                           className="hidden"
                           disabled={uploadingNewPhoto}
                           onChange={(e) => {
-                            void handleUploadTeacherPhoto(e.target.files?.[0], 'add');
+                            void handleSelectTeacherPhoto(e.target.files?.[0], 'add');
                             e.target.value = '';
                           }}
                         />
